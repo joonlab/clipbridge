@@ -51,6 +51,7 @@
 | 맥 → 폰 파일 | `file2phone <파일…>` | 폰 「다운로드」에 저장되고 알림을 누르면 열립니다 |
 | 맥 → 폰 링크 | `link2phone [url]` | 「다른 앱 위에 표시」를 허용하면 바로 열리고, 아니면 알림으로 옵니다 |
 | 폰 알림 → 맥 | 폰에서 알림 접근을 허용하면 맥 알림센터에 뜹니다. `phone-notify apps / deny / allow / only` 로 앱별로 거릅니다 | 알림 본문은 맥 로그에 남기지 않습니다 |
+| 맥에서 폰 알림에 답장 | [alerter](https://github.com/vjeantet/alerter) 가 있으면 맥 알림에 답장 칸이나 버튼(최대 3개)이 붙습니다. 답장을 보내거나 버튼을 누르면 폰 알림에 같은 일을 하고, 「닫기」를 누르면 폰 알림도 지웁니다. 폰에서 알림을 지우면 맥 알림도 사라집니다 | 답장 칸이 있는 알림은 답장 칸만 보입니다(alerter 가 둘을 같이 보여 주지 못합니다). 답장 글은 로그에 남기지 않습니다 |
 | 문자 읽기 | `phone-sms` · `phone-sms read <번호>` · `phone-sms search <키워드>` | 읽기 전용이 기본. `send` 는 매번 확인을 묻고, 실제 발송은 검증하지 않았습니다 |
 | 폰 화면 미러링 | `phone` · `phone off`(폰 화면은 끈 채) · `phone light` · `phone stop` · `make-mirror-app` | scrcpy 래퍼. APK 를 창에 끌어다 놓으면 설치됩니다. `make-mirror-app` 을 한 번 실행하면 「폴드8 화면」「폴드8 화면 (폰 끄고)」 런처 앱이 생겨 Dock·Spotlight·Raycast 에서 클릭 한 번으로 무선 미러링을 엽니다 |
 | 폰을 맥 보조 모니터로 | `screen2 [해상도]` · `screen2 stop` | DeskPad(가상 디스플레이) + Deskreen CE(브라우저 스트리밍). 보기 전용 |
@@ -102,7 +103,7 @@ docs/         목업 HTML(docs/mockups) · 이미지(docs/images)
 - 맥과 폰에 같은 계정의 [Tailscale](https://tailscale.com)
 - JDK 21 · Android SDK(platform-tools, build-tools) — Android Studio 없이 Gradle 명령줄로 빌드합니다
 - Python 3 · Xcode Command Line Tools(`swiftc`)
-- 선택: [terminal-notifier](https://github.com/julienXX/terminal-notifier)(알림을 앱별로 묶어 보여 줍니다), [scrcpy](https://github.com/Genymobile/scrcpy) 4.x(`phone`·`phone-cam`), OBS(`phone-cam vcam`), DeskPad·Deskreen CE·displayplacer(`screen2`)
+- 선택: [alerter](https://github.com/vjeantet/alerter)(`brew install vjeantet/tap/alerter`. 맥 알림에서 폰 알림에 답장·버튼·닫기), 없으면 [terminal-notifier](https://github.com/julienXX/terminal-notifier)(답장 없이 앱별로 묶어 보여 줍니다), [scrcpy](https://github.com/Genymobile/scrcpy) 4.x(`phone`·`phone-cam`), OBS(`phone-cam vcam`), DeskPad·Deskreen CE·displayplacer(`screen2`)
 
 ## 설치와 설정
 
@@ -183,6 +184,7 @@ clipbridge-pair            # QR 과 8자리 코드를 보여 주고, 폰에서 �
 - **tailnet 안의 다른 기기·같은 폰의 다른 앱**: 토큰으로 막습니다. 폰 토큰은 페어링 때 기기마다 새로 만들고, 일회용 코드(120초, 5회 틀리면 닫힘)로 확정한 뒤에만 통합니다. 처음 만들 때 맥 `clipd` 는 알림 수신(`/notify`)만 토큰을 확인했고, `/clip`(맥 클립보드 읽기·쓰기)과 `/file` 은 tailnet 바인딩에만 기대고 있었습니다. 공개본에서는 `GET /health` 를 뺀 모든 엔드포인트가 토큰을 요구하도록 고쳤습니다.
 - **못 막는 것**: 폰 토큰은 Keystore 로 암호화돼 있지만, 맥 쪽 `devices.json`·설정 파일에는 평문으로 있습니다(권한 600). 폰이나 맥 자체를 가진 사람, tailnet 에 기기를 추가할 수 있는 사람은 막지 못합니다. 페어링 120초 사이에 맥 화면의 QR 을 본 사람은 먼저 확정할 수 있습니다. 확정 뒤에는 `clipbridge-pair list` 로 기기 목록을 확인하세요. tailnet 을 다른 사람과 공유한다면 Tailscale ACL 로 포트 8787·8788 을 내 기기끼리만 열어 두세요.
 - **문자**: `phone-sms send` 는 폰이 대신 문자를 보냅니다. 기본으로 매번 확인을 묻지만, 토큰을 가진 쪽은 `/sms` 를 직접 부를 수 있습니다. 필요 없으면 SEND_SMS 권한을 주지 마세요.
+- **알림 답장**: 토큰을 가진 쪽은 폰 수신 서버의 `/notify/reply`·`/notify/action`·`/notify/dismiss` 로 폰 알림에 답장하거나 버튼을 누를 수 있습니다. 맥 `clipd` 는 맥 알림에서 사람이 한 일만 보냅니다. 알림 접근을 끄면 이 경로도 함께 막힙니다(503 `no_listener`).
 - **로그**: 맥 로그에는 클립보드·알림의 **내용 대신 글자 수**만 남깁니다. 비밀번호 관리자에서 복사한 항목(concealed)은 폰으로 보내지 않습니다.
 - 폰 앱의 `ClipReceiver`(`kr.joonlab.clipbridge.SET_CLIP` 방송)는 처음에 adb 시험용으로 다른 앱에도 열려 있었습니다. 맥 CLI 와 `clipd` 는 이 방송을 쓰지 않고 수신 서버의 `POST /clip` 으로 보냅니다. 열려 있으면 같은 폰의 다른 앱이 폰 클립보드를 덮어쓸 수 있어 `exported="false"` 로 닫았습니다. adb 로 시험할 때는 `clip2phone` 이나 `curl` 로 `POST /clip` 을 부릅니다.
 - 다른 앱에 열려 있는 컴포넌트는 이유가 있는 것만 남겼습니다. `MainActivity`(실행 아이콘), `ShareActivity`(공유 시트·텍스트 선택 메뉴), `BootReceiver`(부팅·앱 교체 방송, 서비스를 띄우기만 함), `ClipTileService`·`NotifyMirror`(시스템만 붙을 수 있는 권한으로 보호). 이 목록은 `android/app/src/test` 의 `SecurityDefaultsTest` 가 확인합니다.
@@ -197,6 +199,8 @@ python3 -B -m unittest discover -s server/tests -v    # clipd 를 127.0.0.1 임�
 - `SecurityDefaultsTest`(JVM): 0.0.0.0 바인딩 폴백, URL 쿼리 토큰, 권한 보호도 이유도 없는 exported 컴포넌트, 토큰 없는 `/health` 의 상세 응답이 다시 들어오면 실패합니다.
 - `PairUriTest`(JVM): 페어링 URI 인코딩/디코딩, 잘못된 주소·코드·토큰 거부, 빌드 설정에 토큰 주입이 다시 생기지 않는지.
 - `server/tests/test_pairing.py`: URI 인코딩/디코딩(폰 앱과 같은 예시 문자열), 코드 만료, 잘못된 코드·토큰 거부, 5회 잠금, `POST /pair` 확정 전후의 토큰 인증.
+- `NotifyActionsTest`(JVM): 알림 버튼 고르기(최대 3개, 시스템 추천·답장 칸 제외)와 답장 글을 넣을 입력 칸 고르기.
+- `server/tests/test_macnotify.py`: alerter 인자 만들기, 결과(JSON·예전 텍스트) 읽기, 같은 알림 갈아끼우기·폰에서 지울 때 폰으로 되보내지 않기·앱별 3개/전체 20개 상한. 가짜 alerter 스크립트로 돌립니다.
 - `server/tests/test_clipd.py`: 쿼리 토큰 거부, 헤더 토큰 통과, Basic 인증, `/health` 응답 범위, 바인딩 주소 고르기를 확인합니다. `CLIPBRIDGE_FAKE_MAC=1` 로 띄우므로 맥 클립보드와 알림센터를 건드리지 않습니다.
 
 ### 프로토콜 계약 테스트와 E2E

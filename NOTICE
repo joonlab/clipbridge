@@ -5,6 +5,10 @@ MIT 라이선스(LICENSE). 아래 제3자 코드와 자료를 포함하거나 �
    폰 앱의 페어링 QR 읽기 코드 두 파일은 Unison 의 같은 이름 파일 구조를 따라 썼다.
    - android/app/src/main/java/kr/joonlab/clipbridge/ui/QrScanner.kt
    - android/app/src/main/java/kr/joonlab/clipbridge/ui/qr/QrDecode.kt
+   맥에서 온 알림 답장을 RemoteInput.addResultsToIntent 로 붙여 PendingIntent 를 보내는 처리는
+   Unison 의 NotificationBridge·NotificationReader 구조를 참고했다.
+   - android/app/src/main/java/kr/joonlab/clipbridge/NotifyMirror.kt
+   - android/app/src/main/java/kr/joonlab/clipbridge/notify/NotifyActions.kt
    라이선스 전문: third_party/Unison-MIT.txt
 
 2. Pretendard 글꼴 (SIL Open Font License 1.1)

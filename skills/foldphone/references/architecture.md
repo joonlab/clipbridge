@@ -28,7 +28,8 @@
 |---|---|
 | `POST /clip` | 텍스트 → 맥 클립보드(`pbcopy`) |
 | `POST /file` | 파일 → `$CLIPBRIDGE_INBOX` (기본 `~/ClipBridge-inbox`, 청크 스트리밍, 중복은 `(2)`) |
-| `POST /notify` | 폰 알림 수신 → 필터 → `terminal-notifier` |
+| `POST /notify` | 폰 알림 수신 → 필터 → `alerter`(답장 칸·버튼, 결과를 폰 `/notify/*` 로 보냄). 없으면 `terminal-notifier` |
+| `POST /notify-removed` | 폰에서 지운 알림 → 맥에 떠 있는 같은 알림을 치움 |
 | `GET·POST /watch` | 맥→폰 자동 동기화 상태/토글 |
 | `POST /push` | 지금 맥 클립보드를 폰으로 즉시 |
 | `GET /clip` | 맥 클립보드 읽기 |
@@ -44,6 +45,7 @@
 | `POST /file` | → 폰 「다운로드」 (MediaStore, 권한 불필요) + 알림 |
 | `POST /open` | 링크 열기 (BAL 막히면 고우선 알림으로 폴백) |
 | `POST /sms` · `GET /sms?limit=&q=&with=` | 문자 발송 / 읽기 |
+| `POST /notify/reply` · `/notify/action` · `/notify/dismiss` | 맥 알림에서 한 답장·버튼·닫기 → 폰 알림(RemoteInput·PendingIntent·cancelNotification) |
 | `GET /health` | 토큰 없이는 `{"ok":true}` 만. 토큰이 맞으면 기기명 · 바인딩 · **권한 3종 상태** |
 
 토큰: 폰은 페어링(`clipbridge-pair` → 앱 «맥과 페어링»)으로 받은 기기 토큰을 Keystore 로 암호화해 쓴다. 맥은 `~/.config/clipbridge/devices.json`(600)에 기기별 토큰을 두고, `clipd` 는 기기 토큰과 설정 파일의 `CLIPBRIDGE_TOKEN`(맥 CLI·APK 받기용)을 둘 다 받는다. 폰(8788)으로 보내는 CLI 는 `PHONE_TOKEN`(가장 최근 기기 토큰, 없으면 `CLIPBRIDGE_TOKEN`)을 쓴다.
