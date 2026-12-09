@@ -1,0 +1,288 @@
+package kr.joonlab.clipbridge
+
+import kr.joonlab.clipbridge.wire.MacApi
+import kr.joonlab.clipbridge.wire.PhoneApi
+import kr.joonlab.clipbridge.wire.WireRequest
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.io.File
+
+/**
+ * 프로토콜 계약 테스트(폰 앱 쪽). protocol/fixtures 폴더의 json 을 읽어 wire/ 코드와 맞춘다.
+ * 맥 쪽은 server/tests/test_protocol_fixtures.py 가 같은 파일을 읽는다. 규칙은 protocol/PROTOCOL.md.
+ *
+ * - server=mac, client=phone-app: MacApi 가 만든 요청이 fixture 요청과 같고, fixture 응답을 MacApi 가 읽어 낸다.
+ * - server=phone: fixture 요청을 PhoneApi 로 읽고, PhoneApi 가 만든 응답이 fixture 응답과 맞는다.
+ * - fixture 를 새로 넣으면 아래 표(macCases·phoneCases)에 처리를 넣어야 통과한다.
+ * - ClipServerService 의 경로마다 phone fixture 가 있어야 한다.
+ *
+ * Gradle 단위 테스트의 작업 폴더는 android/app 이다.
+ */
+class ProtocolFixtureTest {
+
+    private val dir = File("../../protocol/fixtures")
+    private val token = "k".repeat(43)
+
+    private val fixtures: Map<String, JSONObject> by lazy {
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }?.sortedBy { it.name }.orEmpty()
+        assertTrue("fixture 를 못 찾았다: ${dir.absolutePath}", files.size > 10)
+        files.map { JSONObject(it.readText()) }.filter { it.has("request") }.associateBy { it.getString("id") }
+    }
+
+    // ── 맥 clipd (폰 앱이 보내는 요청) ─────────────────────────────────────
+
+    private val macCases: Map<String, (JSONObject) -> Unit> = mapOf(
+        "mac.health.anon" to { fx ->
+            assertRequest(fx, MacApi.health(null))
+            val h = MacApi.parseHealth(sampleBody(fx))
+            assertTrue(h.ok); assertNull(h.host)
+        },
+        "mac.health.auth" to { fx ->
+            assertRequest(fx, MacApi.health(token))
+            assertEquals("sample", MacApi.parseHealth(sampleBody(fx)).host)
+        },
+        "mac.watch.get" to { fx ->
+            assertRequest(fx, MacApi.watch(token))
+            val w = MacApi.parseWatch(sampleBody(fx))
+            assertTrue(w.on); assertNull("phone_reachable null 은 «모름»", w.phoneReachable)
+            assertEquals(false, MacApi.parseWatch("""{"ok":true,"watch":true,"phone":"x","phone_reachable":false}""").phoneReachable)
+        },
+        "mac.clip.post.text" to { fx ->
+            val text = fx.req().getJSONObject("body").getString("text")
+            assertRequest(fx, MacApi.clipPost(token, text))
+            val r = MacApi.parseClipReply(sampleBody(fx))
+            assertTrue(r.ok); assertEquals(fx.resJson().getInt("chars"), r.chars)
+        },
+        "mac.clip.get" to { fx ->
+            assertRequest(fx, MacApi.clipGet(token))
+            assertEquals(fx.resJson().getString("text"), MacApi.parseClipText(sampleBody(fx)).text)
+        },
+        "mac.file.post" to { fx ->
+            val name = fx.getJSONObject("effect").getJSONObject("inbox_file").getString("name")
+            val body = fx.req().getJSONObject("body").getString("text").toByteArray(Charsets.UTF_8)
+            assertRequest(fx, MacApi.filePost(token, name, body))
+            val r = MacApi.parseFileReply(sampleBody(fx))
+            assertTrue(r.ok); assertEquals(name, r.saved); assertEquals(body.size.toLong(), r.bytes)
+        },
+        "mac.notify.post" to { fx ->
+            val j = fx.req().getJSONObject("body").getJSONObject("json")
+            val n = MacApi.Notice(j.getString("pkg"), j.getString("app"), j.getString("title"), j.getString("text"),
+                j.getString("category"), j.getLong("when"), j.getString("key"))
+            assertRequest(fx, MacApi.notifyPost(token, n))
+            assertTrue(MacApi.parseNotifyReply(sampleBody(fx)).shown)
+        },
+        "mac.pair.qr" to { fx ->
+            val qrToken = fx.req().getJSONObject("headers").getString(MacApi.TOKEN_HEADER)
+            val j = fx.req().getJSONObject("body").getJSONObject("json")
+            assertRequest(fx, MacApi.pairPost(qrToken, j.getString("code"), j.getString("name")))
+            val r = MacApi.parsePair(sampleBody(fx))
+            assertTrue(r.ok); assertNotNull(r.deviceId); assertNull("QR 페어링 응답에는 토큰이 없다", r.token)
+        },
+        "mac.pair.code" to { fx ->
+            val j = fx.req().getJSONObject("body").getJSONObject("json")
+            assertRequest(fx, MacApi.pairPost(null, j.getString("code"), j.getString("name")))
+            val r = MacApi.parsePair(sampleBody(fx))
+            assertTrue(r.ok); assertNotNull(r.deviceId)
+            assertEquals(fx.getJSONObject("effect").getString("device_token"), r.token)
+            assertTrue("맥이 준 토큰이 PairUri.validToken 을 통과해야 한다", PairUri.validToken(r.token!!))
+        },
+        "mac.pair.bad-code" to { fx ->
+            val j = fx.req().getJSONObject("body").getJSONObject("json")
+            assertRequest(fx, MacApi.pairPost(null, j.getString("code"), j.getString("name")))
+            val r = MacApi.parsePair(sampleBody(fx))
+            assertFalse(r.ok); assertEquals("bad_code", r.error)
+            assertNotEquals("화면 문구가 기본 문구로 빠진다", PairUri.reason("unknown-xyz").substringBefore("("),
+                PairUri.reason(r.error!!).substringBefore("("))
+        },
+        "mac.error.forbidden" to { fx ->
+            assertEquals("forbidden", MacApi.parseError(sampleBody(fx)))
+        },
+    )
+
+    // ── 폰 수신 서버(맥이 보내는 요청) ───────────────────────────────────────
+
+    private val phoneCases: Map<String, (JSONObject) -> Unit> = mapOf(
+        "phone.health.anon" to { fx -> assertReply(fx, """{"ok":true}""") },
+        "phone.health.auth" to { fx -> assertReply(fx, PhoneApi.health("Fixture Phone", "100.64.0.1:8788", true, false, true)) },
+        "phone.clip.post" to { fx ->
+            val text = fx.req().getJSONObject("body").getString("text")
+            assertReply(fx, PhoneApi.clipReply(true, text.length))
+        },
+        "phone.open.post" to { fx -> assertReply(fx, PhoneApi.openReply(false, "알림으로 띄움")) },
+        "phone.file.post" to { fx ->
+            val name = PhoneApi.decodeFileName(fx.req().getJSONObject("headers").getString("X-Filename"))
+            assertEquals(fx.getJSONObject("effect").getString("phone_file_name"), name)
+            assertReply(fx, PhoneApi.fileReply(true, name))
+        },
+        "phone.sms.post" to { fx ->
+            val sms = PhoneApi.parseSmsSend(fx.req().getJSONObject("body").getJSONObject("json").toString())
+            val want = fx.getJSONObject("effect").getJSONObject("sms")
+            assertEquals(want.getString("to"), sms.to); assertEquals(want.getString("text"), sms.text)
+            assertReply(fx, PhoneApi.smsSendReply(true, "보냄"))
+        },
+        "phone.sms.get" to { fx ->
+            val q = PhoneApi.parseSmsQuery(fx.req().getString("path"))
+            val want = fx.getJSONObject("effect").getJSONObject("sms_query")
+            assertEquals(want.getInt("limit"), q.limit)
+            assertEquals(want.getString("q"), q.q)
+            assertNull(q.with)
+            assertReply(fx, PhoneApi.smsList(true, fx.resJson().getJSONArray("messages")))
+        },
+        "phone.error.forbidden" to { fx -> assertReply(fx, PhoneApi.error("forbidden")) },
+    )
+
+    @Test fun macFixturesMatchMacApi() {
+        val ids = fixtures.values.filter { it.getString("server") == "mac" && it.getString("client") == "phone-app" }
+            .map { it.getString("id") }
+        val missing = ids.filter { it !in macCases }
+        assertTrue("폰 앱이 보내는 fixture 인데 처리가 없다(macCases 에 추가): $missing", missing.isEmpty())
+        for (id in ids) runCase(id, macCases.getValue(id))
+        val stale = macCases.keys - fixtures.keys
+        assertTrue("fixture 파일이 없는 항목: $stale", stale.isEmpty())
+    }
+
+    @Test fun phoneFixturesMatchPhoneApi() {
+        val ids = fixtures.values.filter { it.getString("server") == "phone" }.map { it.getString("id") }
+        val missing = ids.filter { it !in phoneCases }
+        assertTrue("폰 수신 서버 fixture 인데 처리가 없다(phoneCases 에 추가): $missing", missing.isEmpty())
+        for (id in ids) runCase(id, phoneCases.getValue(id))
+        val stale = phoneCases.keys - fixtures.keys
+        assertTrue("fixture 파일이 없는 항목: $stale", stale.isEmpty())
+    }
+
+    @Test fun everyPhoneServerRouteHasFixture() {
+        val src = File("src/main/java/kr/joonlab/clipbridge/ClipServerService.kt").readText()
+        val routes = HashSet<String>()
+        Regex("""path\s*==\s*"(/[^"]*)"""").findAll(src).forEach { routes += it.groupValues[1] }
+        Regex("""path\.startsWith\("(/[^"]*)"\)""").findAll(src).forEach { routes += it.groupValues[1] }
+        Regex("""^\s*((?:"/[^"]*"\s*,\s*)*"/[^"]*")\s*->""", RegexOption.MULTILINE).findAll(src).forEach { m ->
+            Regex(""""(/[^"]*)"""").findAll(m.groupValues[1]).forEach { routes += it.groupValues[1] }
+        }
+        assertTrue("경로를 못 읽었다: $routes", routes.size >= 5)
+        val covered = fixtures.values.filter { it.getString("server") == "phone" }
+            .map { it.req().getString("path").substringBefore('?') }.toSet()
+        val missing = routes.filter { it !in covered }.sorted()
+        assertTrue("fixture 가 없는 폰 수신 서버 경로 — protocol/fixtures 에 추가할 것: $missing", missing.isEmpty())
+    }
+
+    @Test fun pairingUriFixture() {
+        val fx = JSONObject(File(dir, "pairing-uri.json").readText())
+        val cases = fx.getJSONArray("cases")
+        for (i in 0 until cases.length()) {
+            val c = cases.getJSONObject(i)
+            val tok = if (c.isNull("token")) null else c.getString("token")
+            val info = PairInfo(c.getString("host"), c.getInt("port"), c.getString("code"), tok)
+            assertEquals(c.getString("uri"), PairUri.encode(info))
+            assertEquals(info, PairUri.parse(c.getString("uri")))
+        }
+        val bad = fx.getJSONArray("invalid")
+        for (i in 0 until bad.length()) {
+            val uri = bad.getString(i)
+            try {
+                PairUri.parse(uri); fail("받으면 안 되는 URI: $uri")
+            } catch (_: IllegalArgumentException) {}
+        }
+    }
+
+    // ── 도우미 ────────────────────────────────────────────────────────────
+
+    private fun runCase(id: String, case: (JSONObject) -> Unit) {
+        try {
+            case(fixtures.getValue(id))
+        } catch (e: AssertionError) {
+            throw AssertionError("$id: ${e.message}", e)
+        }
+    }
+
+    /** android.jar 의 org.json 에는 keySet() 이 없어 keys() 로 모은다 */
+    private fun JSONObject.keyList(): Set<String> = keys().asSequence().toSet()
+    private fun JSONObject.req() = getJSONObject("request")
+    private fun JSONObject.resJson() = getJSONObject("response").getJSONObject("json")
+
+    /** 요청 모양(메서드·경로·헤더·본문)이 fixture 와 같은지. 헤더 이름은 대소문자를 가리지 않는다. */
+    private fun assertRequest(fx: JSONObject, r: WireRequest) {
+        val want = fx.req()
+        assertEquals("method", want.getString("method"), r.method)
+        assertEquals("path", want.getString("path"), r.path)
+        val wh = want.getJSONObject("headers")
+        val wantHeaders = wh.keyList().associate { it.lowercase() to wh.getString(it).replace("{{TOKEN}}", token) }
+        val gotHeaders = r.headers.mapKeys { it.key.lowercase() }
+        assertEquals("headers", wantHeaders, gotHeaders)
+        if (want.isNull("body")) {
+            assertNull("본문이 없어야 한다", r.body)
+            return
+        }
+        val body = want.getJSONObject("body")
+        val got = String(r.body ?: ByteArray(0), Charsets.UTF_8)
+        when {
+            body.has("text") -> assertEquals("body", body.getString("text"), got)
+            body.has("json") -> {
+                val probs = match(body.getJSONObject("json"), JSONObject(got), "$")
+                assertTrue("body json: $probs", probs.isEmpty())
+            }
+            else -> fail("모르는 body 형식: $body")
+        }
+    }
+
+    /** PhoneApi 가 만든 응답이 fixture 응답(자리표시 포함)과 맞는지 */
+    private fun assertReply(fx: JSONObject, json: String) {
+        val probs = match(fx.resJson(), JSONObject(json), "$")
+        assertTrue("응답이 fixture 와 다르다: $probs", probs.isEmpty())
+    }
+
+    /** fixture 응답의 자리표시를 예시 값으로 채운 본문. MacApi 응답 해석을 볼 때 쓴다. */
+    private fun sampleBody(fx: JSONObject): String = fill(fx.resJson()).toString()
+
+    private fun fill(v: Any?): Any? = when (v) {
+        is JSONObject -> JSONObject().also { o -> v.keyList().forEach { k -> o.put(k, fill(v.get(k))) } }
+        is JSONArray -> JSONArray().also { a -> for (i in 0 until v.length()) a.put(fill(v.get(i))) }
+        "<string>" -> "sample"
+        "<bool>" -> true
+        "<int>" -> 1
+        "<bool|null>" -> JSONObject.NULL
+        "<object>" -> JSONObject()
+        "<list>" -> JSONArray()
+        is String -> v.replace("{{TOKEN}}", token)
+        else -> v
+    }
+
+    /** server/tests/test_protocol_fixtures.py 의 match 와 같은 규칙 */
+    private fun match(expected: Any?, actual: Any?, where: String): List<String> = when {
+        expected == "<string>" -> if (actual is String) emptyList() else listOf("$where: 문자열 ($actual)")
+        expected == "<bool>" -> if (actual is Boolean) emptyList() else listOf("$where: 참/거짓 ($actual)")
+        expected == "<int>" -> if (actual is Int || actual is Long) emptyList() else listOf("$where: 정수 ($actual)")
+        expected == "<bool|null>" -> if (actual is Boolean || actual == JSONObject.NULL) emptyList() else listOf("$where: 참/거짓/null ($actual)")
+        expected == "<object>" -> if (actual is JSONObject) emptyList() else listOf("$where: 객체 ($actual)")
+        expected == "<list>" -> if (actual is JSONArray) emptyList() else listOf("$where: 배열 ($actual)")
+        expected is String -> {
+            val e = expected.replace("{{TOKEN}}", token)
+            if (actual == e) emptyList() else listOf("$where: \"$e\" 이어야 하는데 $actual")
+        }
+        expected is JSONObject -> {
+            if (actual !is JSONObject) listOf("$where: 객체 ($actual)")
+            else {
+                val out = ArrayList<String>()
+                if (expected.keyList() != actual.keyList())
+                    out += "$where: 키가 다르다 — 빠짐 ${expected.keyList() - actual.keyList()}, 남음 ${actual.keyList() - expected.keyList()}"
+                for (k in expected.keyList()) if (actual.has(k)) out += match(expected.get(k), actual.get(k), "$where.$k")
+                out
+            }
+        }
+        expected is JSONArray -> {
+            if (actual !is JSONArray || actual.length() != expected.length()) listOf("$where: 배열 길이 ($actual)")
+            else (0 until expected.length()).flatMap { match(expected.get(it), actual.get(it), "$where[$it]") }
+        }
+        expected is Number && actual is Number && expected !is Boolean ->
+            if (expected.toLong() == actual.toLong() && expected.toDouble() == actual.toDouble()) emptyList()
+            else listOf("$where: $expected 이어야 하는데 $actual")
+        else -> if (expected == actual) emptyList() else listOf("$where: $expected 이어야 하는데 $actual")
+    }
+}

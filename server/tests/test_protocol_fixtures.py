@@ -1,0 +1,376 @@
+"""프로토콜 계약 테스트(맥 쪽). protocol/fixtures/*.json 을 읽어 clipd 가 같은 형식으로 주고받는지 본다.
+
+실행: python3 -B -m unittest discover -s server/tests -v
+
+폰 앱 쪽은 android/app/src/test/.../ProtocolFixtureTest.kt 가 같은 파일을 읽는다.
+규칙은 protocol/PROTOCOL.md «fixture» 절.
+
+- server=mac 인 fixture: 요청을 그대로 clipd 에 보내고, 응답(상태·JSON)과 효과(클립보드·받은 파일·알림)를 맞춘다.
+- server=phone 이고 client=clipd 인 fixture: clipd 의 push_to_phone 이 보내는 요청이 fixture 와 같은지 가짜 폰으로 받아 본다.
+- 나머지 server=phone fixture: CLI 가 만드는 값(파일 이름 인코딩·문자 JSON)이 fixture 와 맞는지 본다.
+- clipd.py 에 있는 경로마다 fixture 가 하나 이상 있어야 한다(새 엔드포인트를 넣으면 fixture 도 넣는다).
+
+진짜 맥 클립보드·알림센터를 건드리지 않고(CLIPBRIDGE_FAKE_MAC=1), 127.0.0.1 임의 포트와 임시 폴더만 쓴다.
+"""
+import glob
+import http.server
+import importlib.util
+import json
+import os
+import re
+import shutil
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SERVER = os.path.dirname(HERE)
+REPO = os.path.dirname(SERVER)
+CLIPD = os.path.join(SERVER, "clipd.py")
+FIXTURES = os.path.join(REPO, "protocol", "fixtures")
+TOKEN = "f" * 48
+
+# APK 받기 페이지(HTML, Basic 인증)는 JSON 프로토콜이 아니라서 fixture 를 두지 않는다. test_clipd.py 가 본다.
+NO_FIXTURE_ROUTES = {"/", "/apk", "/apk/"}
+
+
+def load_fixtures():
+    out = {}
+    for path in sorted(glob.glob(os.path.join(FIXTURES, "*.json"))):
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        if "request" in d:
+            out[d["id"]] = d
+    return out
+
+
+def subst(v, token):
+    """{{TOKEN}} 자리를 시험 토큰으로 바꾼다(문자열·dict·list 안까지)."""
+    if isinstance(v, str):
+        return v.replace("{{TOKEN}}", token)
+    if isinstance(v, dict):
+        return {k: subst(x, token) for k, x in v.items()}
+    if isinstance(v, list):
+        return [subst(x, token) for x in v]
+    return v
+
+
+def match(expected, actual, where="$"):
+    """fixture 응답과 실제 값을 비교한다. 틀린 곳 목록을 돌려준다.
+
+    자리표시: "<string>" "<bool>" "<int>" "<bool|null>" "<object>" "<list>" — 값 대신 형식만 본다."""
+    if expected == "<string>":
+        return [] if isinstance(actual, str) else [f"{where}: 문자열이어야 한다 ({actual!r})"]
+    if expected == "<bool>":
+        return [] if isinstance(actual, bool) else [f"{where}: 참/거짓이어야 한다 ({actual!r})"]
+    if expected == "<int>":
+        ok = isinstance(actual, int) and not isinstance(actual, bool)
+        return [] if ok else [f"{where}: 정수여야 한다 ({actual!r})"]
+    if expected == "<bool|null>":
+        return [] if actual is None or isinstance(actual, bool) else [f"{where}: 참/거짓/null ({actual!r})"]
+    if expected == "<list>":
+        return [] if isinstance(actual, list) else [f"{where}: 배열이어야 한다 ({actual!r})"]
+    if expected == "<object>":
+        return [] if isinstance(actual, dict) else [f"{where}: 객체여야 한다 ({actual!r})"]
+    if isinstance(expected, dict):
+        if not isinstance(actual, dict):
+            return [f"{where}: 객체여야 한다 ({actual!r})"]
+        probs = []
+        if set(expected) != set(actual):
+            probs.append(f"{where}: 키가 다르다 — 빠짐 {sorted(set(expected) - set(actual))}, "
+                         f"남음 {sorted(set(actual) - set(expected))}")
+        for k in expected:
+            if k in actual:
+                probs += match(expected[k], actual[k], f"{where}.{k}")
+        return probs
+    if isinstance(expected, list):
+        if not isinstance(actual, list) or len(expected) != len(actual):
+            return [f"{where}: 배열 길이가 다르다 ({actual!r})"]
+        probs = []
+        for i, (e, a) in enumerate(zip(expected, actual)):
+            probs += match(e, a, f"{where}[{i}]")
+        return probs
+    # bool 과 정수(True == 1)를 섞지 않는다
+    if type(expected) is not type(actual) and not (isinstance(expected, (int, float)) and
+                                                   isinstance(actual, (int, float)) and
+                                                   not isinstance(expected, bool) and not isinstance(actual, bool)):
+        return [f"{where}: {expected!r} 이어야 하는데 {actual!r}"]
+    return [] if expected == actual else [f"{where}: {expected!r} 이어야 하는데 {actual!r}"]
+
+
+def body_bytes(body):
+    if body is None:
+        return None
+    if "text" in body:
+        return body["text"].encode("utf-8")
+    if "json" in body:
+        return json.dumps(body["json"], ensure_ascii=False).encode("utf-8")
+    raise ValueError(f"모르는 body 형식: {body}")
+
+
+def _load_clipd(tmp):
+    os.environ.update({
+        "CLIPBRIDGE_CONFIG": os.path.join(tmp, "config", "clipbridge.env"),   # 없는 파일 — 진짜 설정을 읽지 않는다
+        "CLIPBRIDGE_TOKEN": TOKEN,
+        "CLIPBRIDGE_STATE_DIR": tmp,
+        "CLIPBRIDGE_INBOX": os.path.join(tmp, "inbox"),
+        "CLIPBRIDGE_PHONE_HOST": "",
+        "CLIPBRIDGE_FAKE_MAC": "1",
+    })
+    os.makedirs(os.path.join(tmp, "config"), exist_ok=True)
+    spec = importlib.util.spec_from_file_location("clipd_fixture_test", CLIPD)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class FakePhone:
+    """폰 수신 서버 대신 요청을 받아 적고 phone.clip.post 응답을 돌려준다(127.0.0.1 임의 포트)."""
+
+    def __init__(self):
+        self.requests = []
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(n)
+                outer.requests.append({"method": "POST", "path": self.path,
+                                       "headers": dict(self.headers.items()), "body": body})
+                text = body.decode("utf-8")
+                out = json.dumps({"ok": True, "chars": len(text.encode("utf-16-le")) // 2}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+            def log_message(self, *a):
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), H)
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class MacFixtureTest(unittest.TestCase):
+    """server=mac fixture 를 clipd 에 그대로 보낸다."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fixtures = load_fixtures()
+        cls.tmp = tempfile.mkdtemp(prefix="clipd-fixture-")
+        cls.clipd = _load_clipd(cls.tmp)
+        assert cls.clipd.FAKE_MAC, "가짜 백엔드가 켜지지 않았다"
+        cls.server = cls.clipd.QuietHTTPServer(("127.0.0.1", 0), cls.clipd.Handler)
+        cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    # ── 준비 ──────────────────────────────────────────────────────────────
+
+    def _reset(self):
+        c = self.clipd
+        for p in (c.FAKE_CLIPBOARD, c.FAKE_NOTIFY, c.WATCH_STATE, c.NOTIFY_FILTER,
+                  c.PAIRS.pending_path, c.PAIRS.devices_path):
+            try:
+                os.remove(p)
+            except FileNotFoundError:
+                pass
+        shutil.rmtree(c.INBOX, ignore_errors=True)
+        c.PHONE_HOST = ""
+        c.PHONE_PORT = 8788
+
+    def _setup(self, fx):
+        c = self.clipd
+        s = fx.get("setup", {})
+        if "mac_clipboard" in s:
+            c.mac_copy(s["mac_clipboard"])
+        if "watch" in s:
+            c.set_watch(s["watch"] == "on")
+        phone = None
+        if s.get("phone") == "fake":
+            phone = FakePhone()
+            c.PHONE_HOST, c.PHONE_PORT = "127.0.0.1", phone.port
+        if "pairing" in s:
+            p = s["pairing"]
+            pairing = c.pairing
+            old = pairing.new_code, pairing.new_token
+            pairing.new_code, pairing.new_token = (lambda: p["code"]), (lambda: p["token"])
+            try:
+                c.PAIRS.start("100.101.102.103", 8787)
+            finally:
+                pairing.new_code, pairing.new_token = old
+        return phone
+
+    def _send(self, req):
+        data = body_bytes(req["body"])
+        headers = subst(req["headers"], TOKEN)
+        r = urllib.request.Request(self.base + req["path"], data=data, method=req["method"], headers=headers)
+        try:
+            with urllib.request.urlopen(r, timeout=5) as resp:
+                return resp.status, resp.read().decode("utf-8")
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode("utf-8")
+
+    # ── 효과 ──────────────────────────────────────────────────────────────
+
+    def _check_effect(self, fx, phone):
+        c = self.clipd
+        for k, v in fx.get("effect", {}).items():
+            if k == "mac_clipboard":
+                if v is None:
+                    self.assertFalse(os.path.exists(c.FAKE_CLIPBOARD), "거절된 요청이 클립보드를 썼다")
+                else:
+                    self.assertEqual(c.mac_paste(), v)
+            elif k == "watch":
+                self.assertEqual(c.watch_enabled(), v)
+            elif k == "inbox_file":
+                with open(os.path.join(c.INBOX, v["name"]), encoding="utf-8") as f:
+                    self.assertEqual(f.read(), v["text"])
+            elif k == "mac_notification":
+                with open(c.FAKE_NOTIFY, encoding="utf-8") as f:
+                    last = json.loads(f.read().strip().splitlines()[-1])
+                self.assertEqual(last, v)
+            elif k == "phone_clip":
+                self.assertIsNotNone(phone)
+                self.assertEqual([r["body"].decode("utf-8") for r in phone.requests], [v])
+            elif k == "device_token":
+                self.assertIsNotNone(c.PAIRS.find_by_token(v), "페어링한 기기가 저장되지 않았다")
+            else:
+                self.fail(f"모르는 effect: {k}")
+
+    # ── 테스트 ────────────────────────────────────────────────────────────
+
+    def test_mac_fixtures(self):
+        mac = [fx for fx in self.fixtures.values() if fx["server"] == "mac"]
+        self.assertGreater(len(mac), 10)
+        for fx in mac:
+            with self.subTest(fx["id"]):
+                self._reset()
+                phone = self._setup(fx)
+                try:
+                    status, text = self._send(fx["request"])
+                    self.assertEqual(status, fx["response"]["status"], text)
+                    got = json.loads(text)
+                    probs = match(subst(fx["response"]["json"], TOKEN), got)
+                    self.assertEqual(probs, [], f"{fx['id']} 응답이 fixture 와 다르다")
+                    self._check_effect(fx, phone)
+                finally:
+                    if phone:
+                        phone.close()
+        self._reset()
+
+    def test_push_to_phone_matches_phone_clip_fixture(self):
+        """clipd → 폰 POST /clip 의 모양이 phone.clip.post 와 같다(폰 앱이 같은 fixture 로 읽는다)."""
+        fx = self.fixtures["phone.clip.post"]
+        req = fx["request"]
+        self._reset()
+        phone = FakePhone()
+        c = self.clipd
+        c.PHONE_HOST, c.PHONE_PORT = "127.0.0.1", phone.port
+        try:
+            ok, msg = c.push_to_phone(req["body"]["text"])
+            self.assertTrue(ok, msg)
+            self.assertEqual(len(phone.requests), 1)
+            got = phone.requests[0]
+            self.assertEqual(got["method"], req["method"])
+            self.assertEqual(got["path"], req["path"])
+            self.assertEqual(got["body"], body_bytes(req["body"]))
+            sent = {k.lower(): v for k, v in got["headers"].items()}
+            for k, v in subst(req["headers"], TOKEN).items():
+                self.assertEqual(sent.get(k.lower()), v, f"헤더 {k}")
+        finally:
+            phone.close()
+            self._reset()
+
+    def test_every_clipd_route_has_a_fixture(self):
+        """clipd.py 에서 처리하는 경로마다 fixture 가 있어야 한다."""
+        with open(CLIPD, encoding="utf-8") as f:
+            src = f.read()
+        routes = set(re.findall(r'(?:route|self\.path)\s*==\s*"(/[^"]*)"', src))
+        routes |= set(re.findall(r'(?:route|self\.path)\.startswith\("(/[^"]*)"\)', src))
+        routes -= NO_FIXTURE_ROUTES
+        covered = {urllib.parse.urlsplit(fx["request"]["path"]).path
+                   for fx in self.fixtures.values() if fx["server"] == "mac"}
+        missing = sorted(r for r in routes if not any(p == r or p.startswith(r) for p in covered))
+        self.assertGreaterEqual(len(routes), 8)
+        self.assertEqual(missing, [], "fixture 가 없는 clipd 경로 — protocol/fixtures 에 추가할 것")
+
+
+class PhoneFixtureShapeTest(unittest.TestCase):
+    """server=phone fixture 중 맥 CLI 가 만드는 값이 fixture 와 같은지(실제 처리는 Kotlin 테스트가 본다)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fixtures = load_fixtures()
+
+    def test_fixture_files_are_well_formed(self):
+        allowed_client = {"phone-app", "mac-cli", "clipd"}
+        for fx in self.fixtures.values():
+            with self.subTest(fx["id"]):
+                self.assertIn(fx["server"], {"mac", "phone"})
+                self.assertIn(fx["client"], allowed_client)
+                self.assertTrue(fx["id"].startswith(fx["server"] + "."), "id 는 server 이름으로 시작한다")
+                self.assertTrue(os.path.exists(os.path.join(FIXTURES, fx["id"] + ".json")), "파일 이름 = id")
+                self.assertIn(fx["request"]["method"], {"GET", "POST"})
+                self.assertTrue(fx["request"]["path"].startswith("/"))
+                self.assertIsInstance(fx["response"]["status"], int)
+                self.assertIsInstance(fx["response"]["json"], dict)
+                self.assertIn("ok", fx["response"]["json"])
+
+    def test_file2phone_name_encoding(self):
+        """cli/file2phone 은 quote_plus 로 이름을 싣는다. 폰은 URLDecoder 로 푼다."""
+        fx = self.fixtures["phone.file.post"]
+        name = fx["effect"]["phone_file_name"]
+        self.assertEqual(fx["request"]["headers"]["X-Filename"], urllib.parse.quote_plus(name))
+
+    def test_phone_sms_body(self):
+        """cli/phone-sms 는 json.dumps({"to", "text"}) 를 보낸다."""
+        fx = self.fixtures["phone.sms.post"]
+        sent = json.loads(json.dumps({"to": fx["effect"]["sms"]["to"], "text": fx["effect"]["sms"]["text"]}))
+        self.assertEqual(sent, fx["request"]["body"]["json"])
+
+
+class PairingUriFixtureTest(unittest.TestCase):
+    """protocol/fixtures/pairing-uri.json — 폰 앱 PairUri 도 같은 파일로 검사한다."""
+
+    @classmethod
+    def setUpClass(cls):
+        import sys
+        sys.path.insert(0, SERVER)
+        import pairing
+        cls.pairing = pairing
+        with open(os.path.join(FIXTURES, "pairing-uri.json"), encoding="utf-8") as f:
+            cls.fx = json.load(f)
+
+    def test_build_and_parse(self):
+        for case in self.fx["cases"]:
+            with self.subTest(case["uri"]):
+                self.assertEqual(self.pairing.build_uri(case["host"], case["port"], case["code"], case["token"]),
+                                 case["uri"])
+                self.assertEqual(self.pairing.parse_uri(case["uri"]),
+                                 {k: case[k] for k in ("host", "port", "code", "token")})
+
+    def test_invalid(self):
+        for uri in self.fx["invalid"]:
+            with self.subTest(uri):
+                with self.assertRaises(ValueError):
+                    self.pairing.parse_uri(uri)
+
+
+if __name__ == "__main__":
+    unittest.main()

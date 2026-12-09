@@ -1,0 +1,36 @@
+{
+  "id": "mac.pair.code",
+  "about": "코드만 입력해 페어링 확정. 헤더 없이 보내고 맥이 응답으로 토큰을 준다",
+  "server": "mac",
+  "client": "phone-app",
+  "setup": {
+    "pairing": {
+      "code": "ABCD2345",
+      "token": "fixtureOnlyPairToken_0123456789abcdefABCDEF"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "path": "/pair",
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "code": "ABCD2345",
+        "name": "Fixture Phone"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "device_id": "<string>",
+      "token": "fixtureOnlyPairToken_0123456789abcdefABCDEF"
+    }
+  },
+  "effect": {
+    "device_token": "fixtureOnlyPairToken_0123456789abcdefABCDEF"
+  }
+}

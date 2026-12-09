@@ -1,0 +1,25 @@
+{
+  "id": "phone.open.post",
+  "about": "맥에서 보낸 링크를 폰에서 연다(cli/link2phone). opened 가 false 면 알림으로 띄운 것",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/open",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "text/plain; charset=utf-8"
+    },
+    "body": {
+      "text": "https://example.com/clipbridge-fixture?a=1&b=2"
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "opened": "<bool>",
+      "note": "<string>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "id": "mac.notify-stats.get",
+  "about": "앱별 알림 수(phone-notify stats). 기록이 없으면 빈 객체",
+  "server": "mac",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/notify-stats",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "stats": {}
+    }
+  }
+}

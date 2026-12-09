@@ -1,0 +1,27 @@
+{
+  "id": "mac.clip.post.text",
+  "about": "폰 클립보드를 맥으로(평문 본문). chars 는 유니코드 코드포인트 수",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/clip",
+    "headers": {
+      "Content-Type": "text/plain; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "text": "클립보드 시험 문장 ✓ \"따옴표\"\n둘째 줄\t탭"
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "chars": 25
+    }
+  },
+  "effect": {
+    "mac_clipboard": "클립보드 시험 문장 ✓ \"따옴표\"\n둘째 줄\t탭"
+  }
+}

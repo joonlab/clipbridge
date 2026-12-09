@@ -1,0 +1,33 @@
+{
+  "id": "phone.sms.post",
+  "about": "폰으로 문자 보내기(cli/phone-sms send). 본문 JSON 의 to·text",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/sms",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "to": "5550100",
+        "text": "합성 문자 내용"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "note": "<string>"
+    }
+  },
+  "effect": {
+    "sms": {
+      "to": "5550100",
+      "text": "합성 문자 내용"
+    }
+  }
+}

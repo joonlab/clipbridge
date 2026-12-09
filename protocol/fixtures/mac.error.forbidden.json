@@ -1,0 +1,26 @@
+{
+  "id": "mac.error.forbidden",
+  "about": "토큰이 없으면 403. 클립보드는 바뀌지 않는다",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/clip",
+    "headers": {
+      "Content-Type": "text/plain; charset=utf-8"
+    },
+    "body": {
+      "text": "막혀야 하는 글"
+    }
+  },
+  "response": {
+    "status": 403,
+    "json": {
+      "ok": false,
+      "error": "forbidden"
+    }
+  },
+  "effect": {
+    "mac_clipboard": null
+  }
+}

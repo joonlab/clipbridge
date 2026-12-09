@@ -1,0 +1,29 @@
+{
+  "id": "mac.watch.post",
+  "about": "자동 보내기 끄기(clip2phone off). 본문은 on 또는 off",
+  "server": "mac",
+  "client": "mac-cli",
+  "setup": {
+    "watch": "on"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/watch",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "text": "off"
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "watch": false
+    }
+  },
+  "effect": {
+    "watch": false
+  }
+}

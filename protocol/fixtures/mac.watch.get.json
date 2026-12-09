@@ -1,0 +1,26 @@
+{
+  "id": "mac.watch.get",
+  "about": "맥→폰 자동 보내기 상태. phone_reachable 은 한 번도 안 보냈으면 null",
+  "server": "mac",
+  "client": "phone-app",
+  "setup": {
+    "watch": "on"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/watch",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "watch": true,
+      "phone": "<string>",
+      "phone_reachable": "<bool|null>"
+    }
+  }
+}

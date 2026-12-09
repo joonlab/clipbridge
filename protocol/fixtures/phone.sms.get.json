@@ -1,0 +1,44 @@
+{
+  "id": "phone.sms.get",
+  "about": "폰 문자 읽기(cli/phone-sms). 쿼리 limit(1~500, 기본 30)·q(본문 검색)·with(상대 번호)",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/sms?limit=2&q=%ED%95%A9%EC%84%B1",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "canRead": true,
+      "messages": [
+        {
+          "address": "5550100",
+          "body": "합성 문자 1",
+          "date": 1765000000000,
+          "incoming": true,
+          "read": true
+        },
+        {
+          "address": "5550100",
+          "body": "합성 문자 2",
+          "date": 1764990000000,
+          "incoming": false,
+          "read": true
+        }
+      ]
+    }
+  },
+  "effect": {
+    "sms_query": {
+      "limit": 2,
+      "q": "합성",
+      "with": null
+    }
+  }
+}

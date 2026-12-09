@@ -1,0 +1,32 @@
+{
+  "id": "mac.pair.bad-code",
+  "about": "코드가 틀리면 403 과 상태 이름(server/pairing.py)",
+  "server": "mac",
+  "client": "phone-app",
+  "setup": {
+    "pairing": {
+      "code": "ABCD2345",
+      "token": "fixtureOnlyPairToken_0123456789abcdefABCDEF"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "path": "/pair",
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "code": "ZZZZ9999",
+        "name": "Fixture Phone"
+      }
+    }
+  },
+  "response": {
+    "status": 403,
+    "json": {
+      "ok": false,
+      "error": "bad_code"
+    }
+  }
+}

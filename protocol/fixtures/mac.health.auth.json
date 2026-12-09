@@ -1,0 +1,21 @@
+{
+  "id": "mac.health.auth",
+  "about": "토큰이 맞으면 맥 이름(host)도 준다",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "GET",
+    "path": "/health",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "host": "<string>"
+    }
+  }
+}

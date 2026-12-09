@@ -1,0 +1,19 @@
+{
+  "id": "mac.error.query-token",
+  "about": "토큰을 URL 쿼리에 실으면 이유를 담아 403",
+  "server": "mac",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/watch?token=not-a-real-token",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 403,
+    "json": {
+      "ok": false,
+      "error": "token must be sent in X-ClipBridge-Token header, not in the URL"
+    }
+  }
+}

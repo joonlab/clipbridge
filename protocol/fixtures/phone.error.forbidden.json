@@ -1,0 +1,24 @@
+{
+  "id": "phone.error.forbidden",
+  "about": "토큰이 틀리면 403",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/clip",
+    "headers": {
+      "X-ClipBridge-Token": "wrong-token-for-fixture",
+      "Content-Type": "text/plain; charset=utf-8"
+    },
+    "body": {
+      "text": "막혀야 하는 글"
+    }
+  },
+  "response": {
+    "status": 403,
+    "json": {
+      "ok": false,
+      "error": "forbidden"
+    }
+  }
+}

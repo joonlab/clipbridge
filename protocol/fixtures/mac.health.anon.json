@@ -1,0 +1,18 @@
+{
+  "id": "mac.health.anon",
+  "about": "토큰 없이 부르는 /health 는 살아 있다는 것만 알려 준다",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "GET",
+    "path": "/health",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true
+    }
+  }
+}
