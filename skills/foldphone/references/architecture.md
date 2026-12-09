@@ -46,7 +46,7 @@
 | `POST /sms` · `GET /sms?limit=&q=&with=` | 문자 발송 / 읽기 |
 | `GET /health` | 토큰 없이는 `{"ok":true}` 만. 토큰이 맞으면 기기명 · 바인딩 · **권한 3종 상태** |
 
-토큰: `CLIPBRIDGE_TOKEN` — 폰 앱은 빌드 때 `BuildConfig.CLIPBRIDGE_TOKEN` 으로 넣고, 맥 clipd·CLI 는 설정 파일에서 읽는다. 둘이 같아야 한다.
+토큰: 폰은 페어링(`clipbridge-pair` → 앱 «맥과 페어링»)으로 받은 기기 토큰을 Keystore 로 암호화해 쓴다. 맥은 `~/.config/clipbridge/devices.json`(600)에 기기별 토큰을 두고, `clipd` 는 기기 토큰과 설정 파일의 `CLIPBRIDGE_TOKEN`(맥 CLI·APK 받기용)을 둘 다 받는다. 폰(8788)으로 보내는 CLI 는 `PHONE_TOKEN`(가장 최근 기기 토큰, 없으면 `CLIPBRIDGE_TOKEN`)을 쓴다.
 
 ## 앱을 고쳤을 때
 

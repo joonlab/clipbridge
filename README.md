@@ -82,6 +82,7 @@ flowchart LR
 ```
 
 - 맥과 폰은 **Tailscale** 로만 이야기합니다. `clipd` 와 폰 수신 서버는 둘 다 Tailscale 주소(100.64/10)에만 바인딩합니다.
+- 폰은 **페어링**으로 맥과 연결합니다. 맥에서 `clipbridge-pair` 가 띄운 QR 을 폰 앱으로 읽으면(또는 맥 주소와 8자리 코드를 입력하면) 이 폰만 쓰는 토큰이 생깁니다. APK 에는 주소도 토큰도 들어 있지 않습니다.
 - 두 서버 모두 `X-ClipBridge-Token` 헤더를 확인합니다. `GET /health` 만 토큰 없이 부를 수 있고, 이때는 `{"ok":true}` 만 돌려줍니다. 기기 모델·맥 이름·권한 상태 같은 상세는 토큰이 맞을 때만 줍니다.
 - 폰 쪽을 adb 가 아니라 앱(포그라운드 서비스 + WifiLock)으로 둔 이유: adb 는 폰이 절전에 들어가면 자주 끊깁니다. 앱 방식은 화면이 꺼진 Doze 상태에서 15분 연속 전송에 성공했습니다.
 
@@ -107,13 +108,13 @@ docs/         목업 HTML(docs/mockups) · 이미지(docs/images)
 
 ```bash
 cli/install.sh       # 설정 파일이 없으면 만들고, 비어 있는 토큰을 48자 무작위 값으로 채운다(권한 600)
-# 그다음 ~/.config/clipbridge/clipbridge.env 에서 두 주소를 채운다
-# CLIPBRIDGE_MAC_HOST   맥의 Tailscale 주소 (tailscale ip -4)
-# CLIPBRIDGE_PHONE_HOST 폰의 Tailscale 주소
-# CLIPBRIDGE_TOKEN      install.sh 가 채운다. 이미 있으면 바꾸지 않는다
+# 그다음 ~/.config/clipbridge/clipbridge.env 를 확인한다
+# CLIPBRIDGE_MAC_HOST   맥의 Tailscale 주소 (비우면 clipbridge-pair 가 tailscale ip -4 로 찾는다)
+# CLIPBRIDGE_PHONE_HOST 폰의 Tailscale 주소 (비우면 페어링할 때 본 주소를 쓴다)
+# CLIPBRIDGE_TOKEN      install.sh 가 채운다. 맥 CLI 와 APK 받기 페이지가 쓴다. 이미 있으면 바꾸지 않는다
 ```
 
-맥의 `clipd`, `cli/` 의 모든 명령, 폰 앱 빌드가 이 파일 하나를 봅니다. 폰 앱만 따로 빌드하려면 `android/clipbridge.properties.example` 을 `clipbridge.properties` 로 복사해 같은 값을 넣어도 됩니다(커밋되지 않습니다).
+맥의 `clipd` 와 `cli/` 의 모든 명령이 이 파일을 봅니다. 폰 앱 빌드는 이 파일을 읽지 않습니다. 폰은 아래 5번 페어링으로 주소와 토큰을 받습니다.
 
 **2. 맥 서버**
 
@@ -133,7 +134,7 @@ cli/install.sh                                         # 명령들을 ~/.local/b
 clipbridge-deploy
 ```
 
-빌드·설치·앱 실행·수신 서버 확인까지 합니다. adb 가 안 될 때는 폰 브라우저로 `http://<맥 주소>:8787/` 을 열어 APK 를 받을 수도 있습니다. 인증 창이 뜨면 사용자 이름은 아무거나, 비밀번호에 토큰을 넣습니다. 토큰을 URL(`?token=`)에 싣는 예전 방식은 브라우저 기록과 로그에 토큰이 남아서 막았습니다.
+빌드·설치·앱 실행까지 하고, 페어링한 폰이 있으면 수신 서버 확인까지 합니다. adb 가 안 될 때는 폰 브라우저로 `http://<맥 주소>:8787/` 을 열어 APK 를 받을 수도 있습니다. 인증 창이 뜨면 사용자 이름은 아무거나, 비밀번호에 토큰을 넣습니다. 토큰을 URL(`?token=`)에 싣는 예전 방식은 브라우저 기록과 로그에 토큰이 남아서 막았습니다.
 
 **4. 권한**(폰 앱 화면에서 하나씩 허용하거나 adb 로)
 
@@ -145,13 +146,40 @@ adb shell pm grant kr.joonlab.clipbridge android.permission.READ_SMS   # 문자 
 
 알림 접근과 문자 권한은 민감합니다. 필요한 것만 켜세요.
 
+**5. 맥과 페어링**
+
+맥에서 `clipd` 가 떠 있는 상태로:
+
+```bash
+clipbridge-pair            # QR 과 8자리 코드를 보여 주고, 폰에서 확정할 때까지 기다린다(120초)
+```
+
+폰 앱의 «맥과 페어링»에서 «QR 스캔»으로 읽습니다. 카메라를 쓰기 싫으면 «코드 직접 입력»에 맥 주소와 코드를 넣습니다. QR 은 `qrencode`(`brew install qrencode`)가 있으면 그것으로, 없으면 파이썬 `qrcode` 모듈로 그립니다. 둘 다 없으면 주소와 코드만 보여 주므로 직접 입력을 씁니다.
+
+- 코드는 120초 동안 한 번만 쓸 수 있고, 5번 틀리면 그 페어링은 닫힙니다.
+- 폰은 맥에 `POST /pair` 를 한 번 보내 확정합니다. 확정 전에는 QR 속 토큰도 통하지 않습니다.
+- 폰은 토큰을 Android Keystore 키(AES-256-GCM)로 암호화해 저장합니다. 맥은 `~/.config/clipbridge/devices.json`(권한 600)에 기기별로 저장합니다.
+- 페어링한 기기 보기·지우기: `clipbridge-pair list`, `clipbridge-pair remove <id>`. 지우면 그 기기 토큰은 바로 막힙니다. 폰 쪽은 앱의 «페어링 지우기».
+- 맥 → 폰 전송(`clipd` 자동 동기화, `clip2phone` 등)은 가장 최근에 페어링한 기기의 토큰을 씁니다.
+
+**예전 빌드에서 옮기기**
+
+토큰을 빌드 때 APK 에 넣던 예전 앱(`android/clipbridge.properties` 또는 환경변수 `CLIPBRIDGE_TOKEN` 으로 빌드한 것)을 쓰고 있었다면:
+
+1. 저장소를 받아 맥 쪽을 먼저 바꿉니다: `cli/install.sh` 를 다시 실행하고(새 명령 `clipbridge-pair` 링크), `clipd` 를 다시 띄웁니다(`server/install-launchd.sh` 를 다시 실행하거나 `launchctl kickstart -k gui/$(id -u)/local.clipbridge.clipd`). 설정 파일의 `CLIPBRIDGE_TOKEN` 은 그대로 둡니다. 맥 CLI 가 계속 씁니다.
+2. 새 앱을 설치합니다(`clipbridge-deploy` 또는 APK 받기 페이지). 새 앱은 페어링 전까지 맥과 주고받지 않고, 첫 화면에 «맥과 먼저 페어링해 주세요»가 뜹니다.
+3. `clipbridge-pair` 를 실행하고 폰에서 QR 을 읽습니다. 이제 폰은 새 기기 토큰을 씁니다.
+4. 남은 것을 정리합니다. `android/clipbridge.properties` 는 더 이상 읽지 않으므로 지워도 됩니다. 예전 APK 에 들어 있던 값이 `CLIPBRIDGE_TOKEN` 과 같았으므로, 예전 APK 파일을 다른 곳에 복사해 둔 적이 있다면 `CLIPBRIDGE_TOKEN` 을 바꾸는 편이 안전합니다(설정 파일에서 그 줄을 비우고 `cli/install.sh` 를 다시 실행하면 새 값이 들어갑니다).
+
+새 `clipd` 는 예전 앱의 요청도 받습니다(예전 앱의 토큰 = `CLIPBRIDGE_TOKEN`). 그래서 1과 3 사이에도 폰 → 맥 보내기는 계속 됩니다. 맥 → 폰은 페어링 전까지 예전처럼 `CLIPBRIDGE_TOKEN` 으로 보냅니다.
+
 ## 보안과 위협 모델
 
 이 도구는 **내 tailnet 안의 내 기기끼리**를 전제로 합니다. 그 전제에서 막는 것과 못 막는 것을 적어 둡니다.
 
-- **tailnet 밖**: 두 서버 모두 Tailscale 인터페이스에만 바인딩하므로 공용 Wi-Fi 의 다른 기기에서는 포트가 보이지 않습니다. 통신은 WireGuard 로 암호화되므로 앱의 평문 HTTP 예외도 맥 주소 하나에만 둡니다.
-- **tailnet 안의 다른 기기·같은 폰의 다른 앱**: 공유 토큰으로 막습니다. 처음 만들 때 맥 `clipd` 는 알림 수신(`/notify`)만 토큰을 확인했고, `/clip`(맥 클립보드 읽기·쓰기)과 `/file` 은 tailnet 바인딩에만 기대고 있었습니다. 공개본에서는 `GET /health` 를 뺀 모든 엔드포인트가 토큰을 요구하도록 고쳤습니다.
-- **못 막는 것**: 토큰은 폰 APK 안(`BuildConfig`)과 맥 설정 파일에 평문으로 있습니다. 폰이나 맥 자체를 가진 사람, tailnet 에 기기를 추가할 수 있는 사람은 막지 못합니다. tailnet 을 다른 사람과 공유한다면 Tailscale ACL 로 포트 8787·8788 을 내 기기끼리만 열어 두세요.
+- **tailnet 밖**: 두 서버 모두 Tailscale 인터페이스에만 바인딩하므로 공용 Wi-Fi 의 다른 기기에서는 포트가 보이지 않습니다. 통신은 WireGuard 로 암호화됩니다. 맥 주소는 페어링 때 정해지므로 앱의 평문 HTTP 는 설정 파일(`network_security_config.xml`)에서 열어 두고, 대신 앱 코드가 Tailscale 대역(100.64.0.0/10)과 MagicDNS 이름만 페어링 주소로 받습니다(`PairUri.validHost`).
+- **tailnet 안의 다른 기기·같은 폰의 다른 앱**: 토큰으로 막습니다. 폰 토큰은 페어링 때 기기마다 새로 만들고, 일회용 코드(120초, 5회 틀리면 닫힘)로 확정한 뒤에만 통합니다. 처음 만들 때 맥 `clipd` 는 알림 수신(`/notify`)만 토큰을 확인했고, `/clip`(맥 클립보드 읽기·쓰기)과 `/file` 은 tailnet 바인딩에만 기대고 있었습니다. 공개본에서는 `GET /health` 를 뺀 모든 엔드포인트가 토큰을 요구하도록 고쳤습니다.
+- **못 막는 것**: 폰 토큰은 Keystore 로 암호화돼 있지만, 맥 쪽 `devices.json`·설정 파일에는 평문으로 있습니다(권한 600). 폰이나 맥 자체를 가진 사람, tailnet 에 기기를 추가할 수 있는 사람은 막지 못합니다. 페어링 120초 사이에 맥 화면의 QR 을 본 사람은 먼저 확정할 수 있습니다. 확정 뒤에는 `clipbridge-pair list` 로 기기 목록을 확인하세요. tailnet 을 다른 사람과 공유한다면 Tailscale ACL 로 포트 8787·8788 을 내 기기끼리만 열어 두세요.
 - **문자**: `phone-sms send` 는 폰이 대신 문자를 보냅니다. 기본으로 매번 확인을 묻지만, 토큰을 가진 쪽은 `/sms` 를 직접 부를 수 있습니다. 필요 없으면 SEND_SMS 권한을 주지 마세요.
 - **로그**: 맥 로그에는 클립보드·알림의 **내용 대신 글자 수**만 남깁니다. 비밀번호 관리자에서 복사한 항목(concealed)은 폰으로 보내지 않습니다.
 - 폰 앱의 `ClipReceiver`(`kr.joonlab.clipbridge.SET_CLIP` 방송)는 처음에 adb 시험용으로 다른 앱에도 열려 있었습니다. 맥 CLI 와 `clipd` 는 이 방송을 쓰지 않고 수신 서버의 `POST /clip` 으로 보냅니다. 열려 있으면 같은 폰의 다른 앱이 폰 클립보드를 덮어쓸 수 있어 `exported="false"` 로 닫았습니다. adb 로 시험할 때는 `clip2phone` 이나 `curl` 로 `POST /clip` 을 부릅니다.
@@ -165,6 +193,8 @@ python3 -B -m unittest discover -s server/tests -v    # clipd 를 127.0.0.1 임�
 ```
 
 - `SecurityDefaultsTest`(JVM): 0.0.0.0 바인딩 폴백, URL 쿼리 토큰, 권한 보호도 이유도 없는 exported 컴포넌트, 토큰 없는 `/health` 의 상세 응답이 다시 들어오면 실패합니다.
+- `PairUriTest`(JVM): 페어링 URI 인코딩/디코딩, 잘못된 주소·코드·토큰 거부, 빌드 설정에 토큰 주입이 다시 생기지 않는지.
+- `server/tests/test_pairing.py`: URI 인코딩/디코딩(폰 앱과 같은 예시 문자열), 코드 만료, 잘못된 코드·토큰 거부, 5회 잠금, `POST /pair` 확정 전후의 토큰 인증.
 - `server/tests/test_clipd.py`: 쿼리 토큰 거부, 헤더 토큰 통과, Basic 인증, `/health` 응답 범위, 바인딩 주소 고르기를 확인합니다. `CLIPBRIDGE_FAKE_MAC=1` 로 띄우므로 맥 클립보드와 알림센터를 건드리지 않습니다.
 
 ## 알려진 한계
@@ -174,7 +204,8 @@ python3 -B -m unittest discover -s server/tests -v    # clipd 를 127.0.0.1 임�
 - `phone-cam` 은 폰 카메라 앱과 동시에 쓸 수 없습니다(동시에 열 수 있는 카메라 개수 한도). 화상회의 앱에서 실제 통화로 확인하는 일은 아직 못 했습니다.
 - `screen2` 는 보기 전용입니다(Deskreen 이 터치를 넘기지 않습니다). 브라우저 디코딩 지연이 있습니다.
 - `phone-home` 은 One UI 런처의 라벨과 resource-id 에 기대므로 런처가 바뀌면 깨질 수 있습니다. `ls`·`pull` 외의 쓰기 명령은 CLI 형태로는 충분히 돌려 보지 못했습니다.
-- 맥과 폰이 한 쌍이라는 전제입니다. 폰 여러 대, 맥 여러 대는 고려하지 않았습니다.
+- 맥과 폰이 한 쌍이라는 전제입니다. 맥은 여러 폰과 페어링할 수 있지만 맥 → 폰 전송은 가장 최근에 페어링한 폰으로만 갑니다. 폰은 맥 하나와만 페어링합니다.
+- 페어링 QR 읽기와 Keystore 저장은 빌드와 JVM 테스트까지만 확인했고, 실기에서는 아직 돌려 보지 않았습니다.
 - 폰 온디바이스 전사(삼성 음성녹음 앱 자동화)는 이 저장소에서 뺐습니다. 별도 저장소로 공개합니다.
 
 ## 만든 과정
@@ -204,4 +235,4 @@ python3 -B -m unittest discover -s server/tests -v    # clipd 를 127.0.0.1 임�
 
 ## 라이선스
 
-MIT — [LICENSE](LICENSE). 앱에 들어 있는 Pretendard 글꼴은 SIL Open Font License 1.1 입니다([third_party/Pretendard-OFL.txt](third_party/Pretendard-OFL.txt)).
+MIT — [LICENSE](LICENSE). 앱에 들어 있는 Pretendard 글꼴은 SIL Open Font License 1.1 입니다([third_party/Pretendard-OFL.txt](third_party/Pretendard-OFL.txt)). 페어링 QR 읽기 코드 두 파일은 Unison(MIT)의 구조를 따랐습니다. 자세한 내용은 [NOTICE](NOTICE).

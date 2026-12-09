@@ -18,7 +18,7 @@ description: >-
 # foldphone — 폴드8을 맥에서 다루기
 
 > 확인한 기기 Galaxy Z Fold 8 (Android 17/API 37) · 맥 ↔ 폰은 Tailscale 로 잇는다.
-> 주소·토큰은 `~/.config/clipbridge/clipbridge.env` (`CLIPBRIDGE_MAC_HOST` · `CLIPBRIDGE_PHONE_HOST` · `CLIPBRIDGE_TOKEN`).
+> 주소·토큰은 `~/.config/clipbridge/clipbridge.env` (`CLIPBRIDGE_MAC_HOST` · `CLIPBRIDGE_PHONE_HOST` · `CLIPBRIDGE_TOKEN`). 폰 토큰은 페어링으로 받는다: `clipbridge-pair`(목록 `list`, 지우기 `remove <id>`).
 > 코드는 이 저장소(`$CLIPBRIDGE_REPO` 로 적는다), CLI 는 `cli/install.sh` 로 `~/.local/bin` 에 링크돼 있다는 전제다. 만들기 전에 아래 표부터 볼 것.
 
 ## 1. 먼저 이 표에서 찾는다 — 대개 이미 있다
