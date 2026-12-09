@@ -34,6 +34,7 @@
 | `POST /open` | 폰 공유 시트 «맥에서 열기» → `open <url>` (http·https 만) |
 | `POST /notify` | 폰 알림 수신 → 필터 → `alerter`(답장 칸·버튼, 결과를 폰 `/notify/*` 로 보냄). 없으면 `terminal-notifier` |
 | `POST /notify-removed` | 폰에서 지운 알림 → 맥에 떠 있는 같은 알림을 치움 |
+| `POST /battery` · `GET /battery` | 폰 배터리 보고 저장(`phone-battery.json`), 충전 중이 아닌데 15% 이하로 내려오면 맥 알림 한 번. GET 은 마지막 보고(`phone-battery` 가 폰에 연결되지 않을 때 씀) |
 | `GET·POST /watch` | 맥→폰 자동 동기화 상태/토글 |
 | `POST /push` | 지금 맥 클립보드를 폰으로 즉시 |
 | `GET /clip` | 맥 클립보드 읽기 |
@@ -51,6 +52,9 @@
 | `POST /clip-image` | 맥 클립보드 이미지(PNG) → FileProvider `content://` 로 폰 클립보드 |
 | `POST /open` | 링크 열기 (BAL 막히면 고우선 알림으로 폴백) |
 | `POST /sms` · `GET /sms?limit=&q=&with=` | 문자 발송 / 읽기 |
+| `GET /battery` | 지금 배터리(퍼센트·충전·연결 방식·온도). 앱의 `BatteryWatch` 는 바뀔 때 맥 `POST /battery` 로도 보낸다 |
+| `GET·POST /media` | 활성 미디어 세션(알림 접근 필요) / 재생·일시정지·toggle·다음·이전(`MediaRemote`) |
+| `GET·POST /ring` | 폰 찾기 상태 / 시작·끄기. 알람 볼륨 최대·손전등 깜빡임, 5~120초, 끄면 볼륨 복원(`Ringer`) |
 | `POST /notify/reply` · `/notify/action` · `/notify/dismiss` | 맥 알림에서 한 답장·버튼·닫기 → 폰 알림(RemoteInput·PendingIntent·cancelNotification) |
 | `GET /health` | 토큰 없이는 `{"ok":true}` 만. 토큰이 맞으면 기기명 · 바인딩 · **권한 3종 상태** |
 

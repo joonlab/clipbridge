@@ -54,6 +54,9 @@
 | 맥 → 폰 링크 | `link2phone [url]` | 「다른 앱 위에 표시」를 허용하면 바로 열리고, 아니면 알림으로 옵니다 |
 | 폰 알림 → 맥 | 폰에서 알림 접근을 허용하면 맥 알림센터에 뜹니다. `phone-notify apps / deny / allow / only` 로 앱별로 거릅니다 | 알림 본문은 맥 로그에 남기지 않습니다 |
 | 맥에서 폰 알림에 답장 | [alerter](https://github.com/vjeantet/alerter) 가 있으면 맥 알림에 답장 칸이나 버튼(최대 3개)이 붙습니다. 답장을 보내거나 버튼을 누르면 폰 알림에 같은 일을 하고, 「닫기」를 누르면 폰 알림도 지웁니다. 폰에서 알림을 지우면 맥 알림도 사라집니다 | 답장 칸이 있는 알림은 답장 칸만 보입니다(alerter 가 둘을 같이 보여 주지 못합니다). 답장 글은 로그에 남기지 않습니다 |
+| 폰 배터리 보기 | `phone-battery` · `phone-battery --short`. 메뉴바에 두려면 아래 «메뉴바에 폰 배터리(SwiftBar)» | 폰 앱이 퍼센트·충전 상태가 바뀔 때 맥에 알립니다. 폰과 연결되지 않으면 맥이 받은 마지막 값을 «N분 전 보고한 값»으로 보여 줍니다. 충전 중이 아닌데 15% 이하로 내려오면 맥 알림이 한 번 뜹니다 |
+| 폰 음악·영상 다루기 | `phone-media`(지금 재생 중인 것) · `phone-media toggle / play / pause / next / prev` · `--app <패키지>` | 폰에서 알림 접근을 허용해야 합니다(알림 미러링과 같은 권한). 재생 중인 앱이 대상이고, 앱을 지정할 수도 있습니다 |
+| 폰 찾기 | `phone-ring`(30초) · `phone-ring -s 60` · `phone-ring stop` · `phone-ring status` | 알람 볼륨을 최대로 올려 울리고 손전등을 깜빡입니다. 5~120초로 맞추고, 끄면 알람 볼륨을 원래 값으로 되돌립니다. 폰에서는 알림의 «끄기»나 볼륨 버튼으로 끕니다 |
 | 문자 읽기 | `phone-sms` · `phone-sms read <번호>` · `phone-sms search <키워드>` | 읽기 전용이 기본. `send` 는 매번 확인을 묻고, 실제 발송은 검증하지 않았습니다 |
 | 폰 화면 미러링 | `phone` · `phone off`(폰 화면은 끈 채) · `phone light` · `phone stop` · `make-mirror-app` | scrcpy 래퍼. APK 를 창에 끌어다 놓으면 설치됩니다. `make-mirror-app` 을 한 번 실행하면 「폴드8 화면」「폴드8 화면 (폰 끄고)」 런처 앱이 생겨 Dock·Spotlight·Raycast 에서 클릭 한 번으로 무선 미러링을 엽니다 |
 | 폰을 맥 보조 모니터로 | `screen2 [해상도]` · `screen2 stop` | DeskPad(가상 디스플레이) + Deskreen CE(브라우저 스트리밍). 보기 전용 |
@@ -68,7 +71,7 @@
 flowchart LR
   subgraph Mac["맥"]
     CW["clipwatch (Swift)<br/>NSPasteboard.changeCount"] -->|JSON 한 줄| CD["clipd (Python)<br/>:8787 · launchd"]
-    CLI["CLI<br/>clip2phone · file2phone · link2phone<br/>phone-notify · phone-sms"]
+    CLI["CLI<br/>clip2phone · file2phone · link2phone<br/>phone-notify · phone-sms<br/>phone-battery · phone-media · phone-ring"]
     KIT["phone · phone-cam · screen2 · phone-home<br/>(scrcpy · OBS · DeskPad · adb)"]
     CD --> NC["맥 알림센터 / pbcopy / 받은 파일 폴더"]
   end
@@ -78,9 +81,9 @@ flowchart LR
     NL["알림 리스너"]
   end
   CD -- "맥→폰 클립보드 (토큰)" --> SRV
-  CLI -- "파일 · 링크 · 문자 조회 (토큰)" --> SRV
+  CLI -- "파일 · 링크 · 문자 · 배터리 · 미디어 · 벨 (토큰)" --> SRV
   TILE -- "텍스트 · 파일 (토큰)" --> CD
-  NL -- "알림 (토큰)" --> CD
+  NL -- "알림 · 배터리 (토큰)" --> CD
   KIT -. "adb (무선)" .- Phone
 ```
 
@@ -93,6 +96,7 @@ flowchart LR
 android/      폰 앱 (Kotlin + Jetpack Compose, minSdk 30 · compileSdk 36)
 server/       clipd.py · clipwatch.swift · install-launchd.sh
 cli/          명령들 + clipbridge-env.sh(공통 설정) · lib-device.sh(무선 adb 연결) · install.sh
+extras/       swiftbar — 메뉴바 플러그인(폰 배터리·벨·미디어). 자동으로 설치하지 않는다
 protocol/     PROTOCOL.md(엔드포인트·헤더·JSON 형식) · fixtures/(요청·응답 표본, 맥·폰 테스트가 같이 읽음)
 scripts/      e2e.sh — 시험용 clipd 와 폰 앱 코드(JVM)로 주고받는 E2E
 skills/       foldphone — Claude Code 스킬
@@ -178,6 +182,24 @@ clipbridge-pair            # QR 과 8자리 코드를 보여 주고, 폰에서 �
 
 새 `clipd` 는 예전 앱의 요청도 받습니다(예전 앱의 토큰 = `CLIPBRIDGE_TOKEN`). 그래서 1과 3 사이에도 폰 → 맥 보내기는 계속 됩니다. 맥 → 폰은 페어링 전까지 예전처럼 `CLIPBRIDGE_TOKEN` 으로 보냅니다.
 
+## 메뉴바에 폰 배터리(SwiftBar)
+
+[SwiftBar](https://github.com/swiftbar/SwiftBar) 플러그인을 `extras/swiftbar/clipbridge.2m.sh` 에 두었습니다. 메뉴바에 `📱 57%` 처럼 보이고(충전 중이면 ⚡, 맥이 받은 값이 1시간보다 오래됐으면 ? 가 붙습니다), 메뉴에서 배터리 상세, 지금 재생 중인 곡, 재생/일시정지·다음·이전, 폰 찾기 벨 울리기·끄기를 고를 수 있습니다. 2분마다 새로 읽습니다.
+
+설치 스크립트는 이 플러그인을 건드리지 않습니다. 쓰려면 직접 넣습니다.
+
+1. `brew install --cask swiftbar` 로 SwiftBar 를 설치하고 한 번 실행해 플러그인 폴더를 정합니다.
+2. 위 «설치와 설정» 2번의 `cli/install.sh` 로 `phone-battery`·`phone-media`·`phone-ring` 이 `~/.local/bin` 에 링크돼 있어야 합니다.
+3. 플러그인 폴더에 링크를 만듭니다. 링크로 두면 저장소를 고칠 때 플러그인도 같이 바뀝니다.
+
+```bash
+ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/clipbridge.2m.sh"
+```
+
+4. SwiftBar 메뉴에서 «Refresh All» 을 누릅니다. 명령을 다른 폴더에 링크했다면 SwiftBar 의 플러그인 환경변수에 `CLIPBRIDGE_BIN=<그 폴더>` 를 넣습니다.
+
+새로 읽는 간격은 파일 이름의 `2m` 으로 정합니다(`5m` 으로 바꾸면 5분). 폰이 응답하지 않으면 3초를 기다린 뒤 맥 `clipd` 의 마지막 값을 씁니다.
+
 ## 보안과 위협 모델
 
 이 도구는 **내 tailnet 안의 내 기기끼리**를 전제로 합니다. 그 전제에서 막는 것과 못 막는 것을 적어 둡니다.
@@ -187,6 +209,7 @@ clipbridge-pair            # QR 과 8자리 코드를 보여 주고, 폰에서 �
 - **못 막는 것**: 폰 토큰은 Keystore 로 암호화돼 있지만, 맥 쪽 `devices.json`·설정 파일에는 평문으로 있습니다(권한 600). 폰이나 맥 자체를 가진 사람, tailnet 에 기기를 추가할 수 있는 사람은 막지 못합니다. 페어링 120초 사이에 맥 화면의 QR 을 본 사람은 먼저 확정할 수 있습니다. 확정 뒤에는 `clipbridge-pair list` 로 기기 목록을 확인하세요. tailnet 을 다른 사람과 공유한다면 Tailscale ACL 로 포트 8787·8788 을 내 기기끼리만 열어 두세요.
 - **문자**: `phone-sms send` 는 폰이 대신 문자를 보냅니다. 기본으로 매번 확인을 묻지만, 토큰을 가진 쪽은 `/sms` 를 직접 부를 수 있습니다. 필요 없으면 SEND_SMS 권한을 주지 마세요.
 - **알림 답장**: 토큰을 가진 쪽은 폰 수신 서버의 `/notify/reply`·`/notify/action`·`/notify/dismiss` 로 폰 알림에 답장하거나 버튼을 누를 수 있습니다. 맥 `clipd` 는 맥 알림에서 사람이 한 일만 보냅니다. 알림 접근을 끄면 이 경로도 함께 막힙니다(503 `no_listener`).
+- **폰 찾기·미디어·배터리**: 토큰을 가진 쪽은 폰 `POST /ring` 으로 폰을 최대 120초 동안 울리고, `POST /media` 로 재생을 멈추거나 넘길 수 있습니다. 벨은 120초를 넘지 않고, 폰에서 볼륨 버튼이나 알림으로 바로 끌 수 있습니다. 미디어 조회는 알림 접근을 켠 경우에만 됩니다. 맥 `clipd` 는 배터리의 퍼센트·충전 상태·온도만 받고, 형식이 틀린 값은 400 으로 거절합니다.
 - **로그**: 맥 로그에는 클립보드·알림의 **내용 대신 글자 수**만 남깁니다. 비밀번호 관리자에서 복사한 항목(concealed)은 폰으로 보내지 않습니다.
 - 폰 앱의 `ClipReceiver`(`kr.joonlab.clipbridge.SET_CLIP` 방송)는 처음에 adb 시험용으로 다른 앱에도 열려 있었습니다. 맥 CLI 와 `clipd` 는 이 방송을 쓰지 않고 수신 서버의 `POST /clip` 으로 보냅니다. 열려 있으면 같은 폰의 다른 앱이 폰 클립보드를 덮어쓸 수 있어 `exported="false"` 로 닫았습니다. adb 로 시험할 때는 `clip2phone` 이나 `curl` 로 `POST /clip` 을 부릅니다.
 - **맥에서 열기**: 토큰을 가진 쪽은 맥 `POST /open` 으로 맥 브라우저에 주소를 띄울 수 있습니다. 그래서 `clipd` 는 `http`·`https` 이고 호스트가 있는 주소만 열고, `file:`·앱 스킴은 거절합니다. 로그에는 주소 대신 호스트만 남깁니다.
@@ -208,6 +231,8 @@ python3 -B -m unittest discover -s server/tests -v    # clipd 를 127.0.0.1 임�
 - `server/tests/test_macnotify.py`: alerter 인자 만들기, 결과(JSON·예전 텍스트) 읽기, 같은 알림 갈아끼우기·폰에서 지울 때 폰으로 되보내지 않기·앱별 3개/전체 20개 상한. 가짜 alerter 스크립트로 돌립니다.
 - `server/tests/test_transfer.py`: 연결이 중간에 끊긴 업로드를 `HEAD` 위치에서 이어 보내기, 이미 받은 파일을 두 번 저장하지 않기, 앞 자리 다시 보내기·뒤로 건너뛰기(409)·해시 불일치, 내려받기 Range·416·원본이 바뀌면 410, 클립보드 이미지 상한·되쏘지 않기, `check_open_url` 경계값.
 - `UrlPickTest`(JVM): 공유 글에서 http·https 주소 고르기, 다른 스킴 거절.
+- `BatteryTest`·`MediaTest`·`RingTest`(JVM): 배터리를 맥에 보낼지(온도만 바뀌면 보내지 않음, 30분마다, 실패 뒤 60초 쉼), 미디어 대상 고르기·toggle·이전 곡 되감기·실패 코드, 벨 시간 5~120초·울리는 중 다시 시작하면 끝날 시각만 늦추기·두 번 끄지 않기, 끝날 때 볼륨·손전등을 되돌리는 코드가 남아 있는지.
+- `server/tests/test_phone_extras.py`: `phone-battery`·`phone-media`·`phone-ring` 을 실제로 돌립니다. 127.0.0.1 임의 포트의 가짜 폰이 표본 응답을 주고, 스크립트가 보낸 요청(경로·헤더·본문)을 표본과 맞춥니다. 폰과 연결되지 않을 때 시험용 clipd 의 마지막 보고로 넘어가는지, 토큰이 출력에 찍히지 않는지, clipd 의 배터리 형식 검사와 «부족» 알림(내려올 때 한 번)도 봅니다.
 - `server/tests/test_clipd.py`: 쿼리 토큰 거부, 헤더 토큰 통과, Basic 인증, `/health` 응답 범위, 바인딩 주소 고르기를 확인합니다. `CLIPBRIDGE_FAKE_MAC=1` 로 띄우므로 맥 클립보드와 알림센터를 건드리지 않습니다.
 
 ### 프로토콜 계약 테스트와 E2E
@@ -215,7 +240,7 @@ python3 -B -m unittest discover -s server/tests -v    # clipd 를 127.0.0.1 임�
 맥과 폰이 주고받는 형식은 [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md) 에 적었고, 엔드포인트마다 요청·응답 표본을 `protocol/fixtures/` 에 두었습니다. 맥 쪽 `server/tests/test_protocol_fixtures.py` 와 폰 쪽 `ProtocolFixtureTest`(JVM)가 같은 표본을 읽어 각자의 코드로 맞춥니다. 위 두 명령에 함께 들어 있습니다. 엔드포인트를 바꾸면 같은 커밋에 표본도 고칩니다(PROTOCOL.md 8절).
 
 ```bash
-scripts/e2e.sh      # 시험용 clipd(127.0.0.1 임의 포트, 가짜 클립보드)와 폰 앱 코드로 페어링·클립보드·파일(이어받기 포함)·이미지·맥에서 열기·알림을 주고받는다
+scripts/e2e.sh      # 시험용 clipd(127.0.0.1 임의 포트, 가짜 클립보드)와 폰 앱 코드로 페어링·클립보드·파일(이어받기 포함)·이미지·맥에서 열기·알림·배터리 보고를 주고받는다
 ```
 
 `e2e.sh` 는 임시 폴더만 쓰고 끝나면 서버를 끄고 지웁니다. 실행 중인 `clipd`(8787)와 진짜 맥 클립보드는 건드리지 않습니다. clipd 가 폰 수신 서버로 보내는 요청은 폰 서버가 Android 서비스라 E2E 에 넣지 못했고, 표본 테스트로만 확인합니다. 폰이 맥에서 파일을 이어 받는 부분은 E2E 가 실제 clipd 와 돌립니다.
@@ -230,6 +255,9 @@ scripts/e2e.sh      # 시험용 clipd(127.0.0.1 임의 포트, 가짜 클립보�
 - 맥과 폰이 한 쌍이라는 전제입니다. 맥은 여러 폰과 페어링할 수 있지만 맥 → 폰 전송은 가장 최근에 페어링한 폰으로만 갑니다. 폰은 맥 하나와만 페어링합니다.
 - 페어링 QR 읽기와 Keystore 저장은 빌드와 JVM 테스트까지만 확인했고, 실기에서는 아직 돌려 보지 않았습니다.
 - 파일 이어받기·클립보드 이미지·«맥에서 열기»도 빌드, JVM 테스트, E2E(시험용 clipd)까지만 확인했습니다. 폰 클립보드에 넣은 `content://` 이미지를 다른 앱이 붙여 넣는지, 맥 `«class PNGf»` 붙여 넣기, 실제 tailnet 에서 끊긴 전송은 실기에서 아직 확인하지 않았습니다.
+- 배터리·미디어·벨은 빌드, JVM 테스트, 가짜 폰에 대고 돌린 CLI 테스트, E2E(배터리 보고)까지만 확인했습니다. 실기에서 알람 볼륨 복원, 손전등 깜빡임, 볼륨 버튼으로 끄기, 미디어 앱별 동작은 아직 확인하지 않았습니다.
+- 미디어 목록의 앱 이름은 Android 11+ 의 패키지 공개 범위 때문에 앱에 따라 패키지 이름으로 나올 수 있습니다.
+- 배터리 보고는 폰 수신 서버(포그라운드 서비스)가 떠 있는 동안만 갑니다. 서비스가 꺼져 있으면 맥에는 마지막 값만 남습니다.
 - 폰 → 맥 파일은 보내기 전에 파일을 한 번 다 읽어 해시를 냅니다. 큰 동영상은 보내기 시작까지 몇 초 걸립니다.
 - 폰이 `/fetch` 를 처리하는 동안(내려받는 내내) `file2phone` 은 응답을 기다립니다. 한 번에 한 파일씩 받습니다.
 - 폰 온디바이스 전사(삼성 음성녹음 앱 자동화)는 이 저장소에서 뺐습니다. 별도 저장소로 공개합니다.

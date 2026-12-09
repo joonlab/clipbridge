@@ -31,6 +31,9 @@ description: >-
 | 이미지를 폰 클립보드로 | **자동** (맥에서 이미지를 복사하면 PNG 로 폰 클립보드에, 10MB 까지) |
 | 링크를 폰에서 열기 | `link2phone [url]` (인자 없으면 클립보드의 URL) |
 | 폰 알림을 맥에서 | `phone-notify status\|apps\|deny <pkg>\|allow <pkg>\|only\|setup` |
+| 폰 배터리 | `phone-battery` · `phone-battery --short` |
+| 폰 음악·영상 | `phone-media` · `phone-media toggle\|play\|pause\|next\|prev [--app <패키지>]` |
+| 폰 찾기(벨) | `phone-ring` · `phone-ring -s 60` · `phone-ring stop` · `phone-ring status` |
 | 문자 읽기·검색 | `phone-sms` · `phone-sms read <번호>` · `phone-sms search <키워드>` |
 | 문자 보내기 | `phone-sms send [-y] <번호> <내용>` ⚠️ **사용자 승인 없이 보내지 말 것** |
 | 폰 화면 미러링 | `phone` · `phone off`(폰 화면 끈 채) · `phone light` · `phone stop` |

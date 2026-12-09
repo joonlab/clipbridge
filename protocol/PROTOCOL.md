@@ -77,6 +77,8 @@ clipbridge://pair?v=1&host=<맥 주소>&port=<포트>&code=<코드>&token=<기�
 | `GET /files/<id>` | 폰 앱 | 10절. `Range: bytes=<시작>-` 이면 이어 받기 | 본문 = 파일 바이트(200, Range 면 206 과 `Content-Range`), `X-File-Sha256` | `mac.files.get.*` |
 | `POST /clip-image` | 폰 앱(타일) | `Content-Type: image/png`, 본문 = PNG(10MB 까지) | `{"ok":true,"bytes":<바이트>}` | `mac.clip-image.*` |
 | `POST /open` | 폰 앱(공유 시트 «맥에서 열기») | `Content-Type: text/plain; charset=utf-8`, 본문 = URL | `{"ok":true,"opened":true}` | `mac.open.*` |
+| `POST /battery` | 폰 앱(BatteryWatch) | JSON `{"level":0~100,"charging","plugged","temp_c":<숫자 또는 null>}`. 11절 | `{"ok":true,"low":<이번 값으로 «배터리 부족» 맥 알림을 띄웠나>}`, 형식이 틀리면 400 `bad battery` | `mac.battery.post*` |
+| `GET /battery` | CLI(`phone-battery`) | | `{"ok":true,"battery":{"level","charging","plugged","temp_c","received_at":<epoch 초>} 또는 null,"age_s":<받은 뒤 지난 초 또는 null>}` | `mac.battery.get*` |
 
 - `/notify` 의 `actions` 는 답장 칸이 없는 버튼 최대 3개이고, `index` 는 폰 `Notification.actions` 배열에서의 위치입니다. 맥은 이 값을 그대로 돌려줍니다. `reply` 는 자유 입력 답장 칸이 있는 알림인지입니다. 예전 폰 앱은 두 키를 보내지 않고, 그때 맥은 버튼 없는 알림으로 띄웁니다.
 - 같은 이름의 파일이 이미 있으면 `이름 (2).확장자` 처럼 번호를 붙여 저장하고, 그 이름을 `saved` 로 돌려줍니다.
@@ -99,10 +101,16 @@ clipbridge://pair?v=1&host=<맥 주소>&port=<포트>&code=<코드>&token=<기�
 | `POST /notify/dismiss` | `clipd`(맥 알림의 닫기) | JSON `{"key"}`. 폰에 이미 없으면 성공으로 봅니다 | `{"ok":true}` | `phone.notify-dismiss.post` |
 | `POST /clip-image` | `clipd`(clipwatch 의 이미지 이벤트) | `Content-Type: image/png`, 본문 = PNG(10MB 까지) | `{"ok":true,"bytes":<바이트>}` | `phone.clip-image.post` |
 | `POST /fetch` | `cli/file2phone` | JSON `{"id","name","size","mime"}`. 10절 | 다 받은 뒤 `{"ok":true,"saved":"…","bytes":…,"resumed_from":<이어 받기 시작한 바이트>}` | `phone.fetch.*` |
+| `GET /battery` | `cli/phone-battery` | | `{"ok":true,"level","charging","plugged","temp_c"}`. 11절 | `phone.battery.get` |
+| `GET /media` | `cli/phone-media` | | `{"ok":true,"access":<알림 접근이 있나>,"sessions":[{"package","app","title","artist","state","can_next","can_previous"}]}` | `phone.media.get` |
+| `POST /media` | `cli/phone-media` | JSON `{"action":"play"\|"pause"\|"toggle"\|"next"\|"previous","package":<생략 가능>}` | `{"ok":true,"package":"<보낸 앱>","action":"<실제로 보낸 동작>"}` | `phone.media.*` |
+| `GET /ring` | `cli/phone-ring status` | | `{"ok":true,"ringing":<울리는 중>,"seconds":<남은 초>}` | `phone.ring.get` |
+| `POST /ring` | `cli/phone-ring` | JSON `{"action":"start","seconds":<생략 가능>}` 또는 `{"action":"stop"}` | `{"ok":true,"ringing":…,"seconds":<남은 초, 끄면 0>}` | `phone.ring.*` |
 | `GET /sms?limit=&q=&with=` | `cli/phone-sms` | `limit` 1~500(기본 30), `q` 본문 검색, `with` 상대 번호 | `{"ok":true,"canRead":…,"messages":[{"address","body","date","incoming","read"}]}` | `phone.sms.get` |
 
 - 맥 알림 명령(아래 표)이 실패하면 `{"ok":false,"error":"…"}` 입니다. `gone` 404(폰에 그 알림이 없음), `no_listener` 503(알림 접근이 꺼져 있음), `no_reply`·`bad_index`·`empty` 422(답장 칸이 없음, 누를 수 없는 버튼, 빈 답장), `bad request` 400(본문 형식이 틀림), `failed` 500.
-- `/clip`·`/open`·`/sms`·`/fetch` 본문은 1~256KB, `/clip-image` 는 1바이트~10MB, `/file` 은 1바이트~2GB 입니다. 벗어나면 `413 {"ok":false,"error":"bad length"}`.
+- `/media` 가 실패하면 `no_access` 503(알림 접근이 꺼져 있음), `no_session` 404(재생 앱이 없거나 지정한 앱의 세션이 없음), `unsupported` 422(그 앱이 다음·이전을 지원하지 않음), `bad request` 400(모르는 action, package 가 문자열이 아님). `/ring` 은 seconds 가 정수가 아니거나 action 을 모르면 400 `bad request` 입니다.
+- `/clip`·`/open`·`/sms`·`/fetch`·`/media`·`/ring` 본문은 1~256KB, `/clip-image` 는 1바이트~10MB, `/file` 은 1바이트~2GB 입니다. 벗어나면 `413 {"ok":false,"error":"bad length"}`.
 - `/clip-image` 가 PNG 가 아니면 415 `not png`. `/fetch` 본문의 id 가 hex 64자가 아니거나 크기·이름이 틀리면 400 `bad request`, 맥이 파일을 내주지 않으면(404·410·해시 불일치) 502, 맥에 연결하지 못하면 504(받은 만큼은 남아 다음 `/fetch` 가 이어 받는다), 페어링 전이면 409 `not paired`.
 - 처리에 실패하면 500 과 `{"ok":false,…}` 입니다.
 
@@ -141,8 +149,8 @@ clipbridge://pair?v=1&host=<맥 주소>&port=<포트>&code=<코드>&token=<기�
 - `request.body`: `null`(본문 없음), `{"text": "…"}`(UTF-8 글 그대로), `{"json": {…}}`(JSON, 키 순서는 보지 않음), `{"base64": "…"}`(바이너리, PNG 등) 중 하나.
 - `response` 의 본문: `json`(JSON 응답) 또는 `text`(파일 바이트를 UTF-8 글로 적은 것, `GET /files`) 중 하나. `HEAD` 는 본문이 없으므로 `"json": null` 입니다. `response.headers` 가 있으면 그 헤더가 그 값으로 와야 합니다(이름은 대소문자를 가리지 않음, 적지 않은 헤더는 보지 않음).
 - `response.json` 의 자리표시: `"<string>"` `"<bool>"` `"<int>"` `"<bool|null>"` `"<object>"` `"<list>"` 는 값 대신 형식만 봅니다. 그 밖의 값은 그대로 같아야 하고, 키 목록도 같아야 합니다.
-- `setup`(맥 테스트가 요청 전에 준비): `mac_clipboard`(가짜 클립보드 내용), `watch`(`on`/`off`), `phone: "fake"`(가짜 폰을 띄움), `pairing: {"code","token"}`(이 코드·토큰으로 대기 기록을 만듦), `upload_part: {"id","text"}`(폰이 보내다 끊긴 .part), `offer: {"name","text"}`(cli/file2phone 이 내보낼 목록에 올린 파일), `alerter_output`(가짜 alerter 가 낼 JSON. `phone.notify-*` 에서 맥 알림을 `mac.notify.post.actions` 로 띄운 뒤 이 결과를 내게 한다).
-- `effect`(요청 뒤 확인): 맥 쪽은 `mac_clipboard`(`null` 이면 바뀌지 않음), `watch`, `inbox_file: {"name","text"}`, `mac_notification: {"title","body","actions","reply"}`, `phone_clip`, `device_token`, `upload_offset: {"id","offset"}`(`.part` 크기, `null` 이면 없음), `mac_clipboard_image`(base64, `null` 이면 쓰지 않음), `mac_opened`(연 URL, `null` 이면 열지 않음) 를 테스트가 확인합니다. 폰 쪽은 `phone_file_name`, `sms`, `sms_query`, `phone_fetch` 를 Kotlin 테스트가 PhoneApi 로 읽은 값과 맞춥니다.
+- `setup`(맥 테스트가 요청 전에 준비): `mac_clipboard`(가짜 클립보드 내용), `watch`(`on`/`off`), `phone: "fake"`(가짜 폰을 띄움), `pairing: {"code","token"}`(이 코드·토큰으로 대기 기록을 만듦), `upload_part: {"id","text"}`(폰이 보내다 끊긴 .part), `offer: {"name","text"}`(cli/file2phone 이 내보낼 목록에 올린 파일), `alerter_output`(가짜 alerter 가 낼 JSON. `phone.notify-*` 에서 맥 알림을 `mac.notify.post.actions` 로 띄운 뒤 이 결과를 내게 한다), `battery`(폰이 앞서 보고한 배터리. 받은 시각은 지금으로 적는다).
+- `effect`(요청 뒤 확인): 맥 쪽은 `mac_clipboard`(`null` 이면 바뀌지 않음), `watch`, `inbox_file: {"name","text"}`, `mac_notification: {"title","body","actions","reply"}`, `phone_clip`, `device_token`, `upload_offset: {"id","offset"}`(`.part` 크기, `null` 이면 없음), `mac_clipboard_image`(base64, `null` 이면 쓰지 않음), `mac_opened`(연 URL, `null` 이면 열지 않음), `mac_battery`(저장한 배터리, `received_at` 은 빼고 비교) 를 테스트가 확인합니다. 폰 쪽은 `phone_file_name`, `sms`, `sms_query`, `phone_fetch`, `battery`(폰이 읽은 값), `sessions`(그때의 미디어 세션 목록, `null` 이면 알림 접근 없음)와 `sent`(보낼 앱·동작), `ring`(`start`, 맞춘 `seconds`) 를 Kotlin 테스트가 PhoneApi·extras 규칙으로 만든 값과 맞춥니다.
 
 ### 누가 무엇을 검사하나
 
@@ -150,7 +158,7 @@ clipbridge://pair?v=1&host=<맥 주소>&port=<포트>&code=<코드>&token=<기�
 |---|---|---|
 | `server=mac` | 요청을 clipd 에 그대로 보내 응답·효과를 맞춘다 | `client=phone-app` 이면 MacApi 가 만든 요청이 같은지, 응답을 MacApi 가 읽는지 |
 | `server=phone`, `client=clipd` | `push_to_phone`, 그리고 가짜 alerter 결과를 읽은 clipd 가 보내는 요청이 같은지(가짜 폰으로 받음) | PhoneApi 가 요청을 읽고 같은 모양의 응답을 내는지 |
-| `server=phone`, `client=mac-cli` | CLI 가 만드는 값(파일 이름 인코딩·문자 JSON·`transfer.py offer` 가 찍는 `/fetch` 본문)이 같은지 | 위와 같음 |
+| `server=phone`, `client=mac-cli` | CLI 가 만드는 값(파일 이름 인코딩·문자 JSON·`transfer.py offer` 가 찍는 `/fetch` 본문)이 같은지. `phone-battery`·`phone-media`·`phone-ring` 은 `server/tests/test_phone_extras.py` 가 스크립트를 가짜 폰에 대고 돌려 보낸 요청을 맞춘다 | 위와 같음 |
 | `pairing-uri.json` | `build_uri`·`parse_uri` | `PairUri.encode`·`parse` |
 
 두 테스트 모두 서버 코드에서 경로를 읽어, 표본이 없는 경로가 있으면 실패합니다.
@@ -180,8 +188,8 @@ android/gradlew -p android :app:testDebugUnitTest
 1. 임시 폴더에 설정·상태·받은 파일 폴더를 만들고, 맥 클립보드 시작값을 가짜 클립보드 파일에 적습니다.
 2. clipd 를 `CLIPBRIDGE_FAKE_MAC=1`, `CLIPBRIDGE_TEST_LISTEN=127.0.0.1:0` 으로 띄웁니다. clipd 는 임의 포트로 열고 `LISTENING <포트>` 를 찍습니다. 이 시험 모드는 가짜 백엔드일 때, 127.0.0.1 에만 열립니다(다른 주소면 시작을 거절).
 3. 페어링 대기 기록을 만들고 QR URI 를 JVM 테스트(`CrossPlatformE2ETest`)에 넘깁니다. URI 의 주소는 형식 검사용 예시 값이고, 실제 연결은 127.0.0.1 로 합니다.
-4. JVM 테스트가 차례로: `/health`(토큰 없음) → `POST /pair`(QR) → `/health`(기기 토큰) → `GET /clip`(맥 시작값) → `POST /clip` → `GET /clip`(방금 보낸 값) → `POST /file`(3MB 임의 바이트) → 같은 파일을 이어받기로(512KB 조각으로 1MB 만 보내고 멈춤 → `HEAD` 로 1MB 확인 → 이어 보냄 → 한 번 더 보내면 맥이 다시 저장하지 않고 앞 이름을 줌) → 맥이 내보낸 2MB 를 700000 바이트에서 멈췄다가 `Range` 로 이어 받기(틀린 토큰은 403) → `POST /clip-image` → 공유 글에서 주소를 골라 `POST /open`(`file:` 주소는 400) → `POST /notify` → `GET /watch` → 틀린 토큰 403.
-5. 스크립트가 맥 쪽 결과를 직접 확인합니다: 가짜 클립보드 내용, 받은 파일과 원본의 바이트 비교(`cmp`, 예전 방식과 이어받기 둘 다), `.part` 가 남지 않았는지, 이미 받은 파일을 두 번 저장하지 않았는지, 폰 쪽 `.part` 와 맥 원본의 `cmp`, 가짜 클립보드 PNG, 연 주소 기록, 가짜 알림 기록, 기기 목록. 끝나면 clipd 를 끄고 임시 폴더를 지웁니다.
+4. JVM 테스트가 차례로: `/health`(토큰 없음) → `POST /pair`(QR) → `/health`(기기 토큰) → `GET /clip`(맥 시작값) → `POST /clip` → `GET /clip`(방금 보낸 값) → `POST /file`(3MB 임의 바이트) → 같은 파일을 이어받기로(512KB 조각으로 1MB 만 보내고 멈춤 → `HEAD` 로 1MB 확인 → 이어 보냄 → 한 번 더 보내면 맥이 다시 저장하지 않고 앞 이름을 줌) → 맥이 내보낸 2MB 를 700000 바이트에서 멈췄다가 `Range` 로 이어 받기(틀린 토큰은 403) → `POST /clip-image` → 공유 글에서 주소를 골라 `POST /open`(`file:` 주소는 400) → `POST /notify` → `GET /watch` → `POST /battery` 세 번(40%, 15%, 14%. 15% 에서만 `low:true`) → 틀린 토큰 403.
+5. 스크립트가 맥 쪽 결과를 직접 확인합니다: 가짜 클립보드 내용, 받은 파일과 원본의 바이트 비교(`cmp`, 예전 방식과 이어받기 둘 다), `.part` 가 남지 않았는지, 이미 받은 파일을 두 번 저장하지 않았는지, 폰 쪽 `.part` 와 맥 원본의 `cmp`, 가짜 클립보드 PNG, 연 주소 기록, 가짜 알림 기록(«폰 배터리 15%» 한 번), 저장된 배터리(14%), 기기 목록. 끝나면 clipd 를 끄고 임시 폴더를 지웁니다.
 
 맥 → 폰 방향 중 clipd 가 폰 수신 서버로 보내는 것(`/clip`·`/clip-image`·`/fetch` 요청)은 폰 서버가 Android 서비스라 JVM 에서 띄울 수 없어 E2E 에 넣지 않았습니다. 대신 `phone.clip.post`·`phone.clip-image.post`·`phone.fetch.post` 표본으로 두 쪽(clipd·CLI 와 PhoneApi)을 따로 맞춥니다. 폰이 `/fetch` 를 받은 뒤 맥에서 내려받는 부분(`FileTransfer.download`)은 E2E 가 실제 clipd 와 돌립니다.
 
@@ -209,3 +217,26 @@ android/gradlew -p android :app:testDebugUnitTest
 
 - 맥 → 폰: `clipwatch --image-dir <상태 폴더>/clip-images` 가 글이 없고 이미지만 있는 클립보드를 PNG(TIFF 는 PNG 로 변환)로 쓰고 `{"n","concealed","image":"<경로>","image_bytes"}` 를 흘립니다. 10MB 를 넘으면 `{"image_too_big":<바이트>}` 만 흘립니다. clipd 는 그 폴더 안 파일만 읽고 지운 뒤 폰 `POST /clip-image` 로 보냅니다. 폰은 앱 안 `files/clip-images/`(마지막 3장)에 두고 FileProvider 의 `content://` 주소를 클립보드에 넣습니다.
 - 폰 → 맥: 빠른 설정 타일이 클립보드 첫 항목이 이미지면 PNG 로 맞춰(다른 형식은 다시 인코딩, 크면 가로세로를 반씩 줄임) 맥 `POST /clip-image` 로 보냅니다. 맥은 `osascript` 의 `«class PNGf»` 로 맥 클립보드에 넣습니다.
+
+## 11. 폰 배터리·미디어·벨
+
+### 11-1. 배터리
+
+- 폰 앱의 `BatteryWatch` 가 `ACTION_BATTERY_CHANGED` 를 받아 맥 `POST /battery` 로 보냅니다. 수신 서버(포그라운드 서비스)가 떠 있는 동안만 받습니다.
+- 보내는 때(`extras/Battery.kt` 의 `shouldSend`): 처음, 퍼센트·충전 여부·연결 방식(`plugged`)이 바뀔 때, 같은 값이어도 30분마다. 온도만 바뀐 방송은 보내지 않습니다. 맥에 연결하지 못하면 60초 동안 다시 보내지 않습니다. 맥이 응답하면(예전 clipd 의 404 포함) 보낸 것으로 봅니다.
+- `plugged` 는 `ac`·`usb`·`wireless`·`dock`·`none`, `charging` 은 `BatteryManager` 상태가 충전 중이거나 가득 참이면 참, `temp_c` 는 0.1℃ 단위 값을 ℃ 로 바꾼 것이고 모르면 `null` 입니다.
+- 맥 clipd 는 마지막 값을 상태 폴더의 `phone-battery.json` 에 둡니다. 충전 중이 아닌데 `CLIPBRIDGE_BATTERY_LOW`(기본 15, 0 이면 끔) 이하로 **내려왔을 때** 맥 알림 «폰 배터리 N%» 를 한 번 띄웁니다. 이미 낮던 값에서 더 내려가면 다시 띄우지 않고, 충전했다가 뽑았는데 여전히 낮으면 다시 띄웁니다.
+- 맥 CLI `phone-battery` 는 폰 `GET /battery` 에 먼저 묻고, 3초 안에 응답이 없으면 맥 `GET /battery` 의 마지막 보고를 «N분 전 보고한 값» 으로 보여 줍니다.
+
+### 11-2. 미디어
+
+- 폰 `GET /media` 는 `MediaSessionManager.getActiveSessions` 의 세션을 최근에 쓴 앱 순서로 줍니다. 이 호출은 ClipBridge 알림 리스너가 허용돼 있어야 결과를 주므로, 허용이 없으면 `access:false` 와 빈 목록입니다.
+- `state` 는 `playing`(재생·버퍼링), `paused`, `stopped`, `other` 입니다.
+- `POST /media` 의 대상은 `package` 를 주면 그 앱, 없으면 재생 중인 첫 세션, 그것도 없으면 첫 세션입니다. `toggle` 은 대상이 재생 중이면 `pause`, 아니면 `play` 로 바꾸어 보내고 응답 `action` 에 바꾼 값을 적습니다. `previous` 는 곡을 3초 넘게 들었고 그 앱이 위치 이동을 지원하면 처음으로 되감은 뒤 이전 곡으로 넘깁니다(많은 앱이 «이전»을 «처음부터»로 받기 때문). 규칙은 `extras/Media.kt` 입니다.
+
+### 11-3. 벨(폰 찾기)
+
+- 폰 `POST /ring {"action":"start"}` 는 알람 스트림 볼륨을 최대로 올리고 기본 알람음을 반복 재생하며, 뒤쪽 손전등을 250ms 간격으로 켜고 끕니다. 알림(«맥에서 폰을 찾는 중»)에 «끄기» 버튼이 붙습니다.
+- `seconds` 는 5~120 으로 맞춥니다(없으면 30). 울리는 중에 다시 시작하면 소리는 그대로 두고 끝날 시각만 늦춥니다. 짧은 요청이 끝날 시각을 당기지는 않습니다.
+- 끝나는 경우: 맥의 `{"action":"stop"}`, 알림의 «끄기»나 알림 지우기, 볼륨 버튼, 최대 시간, 수신 서버 종료. 끝나면 알람 볼륨을 원래 값으로 되돌리고 손전등을 끕니다. 방해 금지 모드 등으로 볼륨을 바꾸지 못하면 지금 볼륨으로 울리고, 그때는 되돌릴 값도 없습니다.
+- 카메라를 다른 앱이 쓰고 있으면 손전등 없이 소리만 냅니다.
