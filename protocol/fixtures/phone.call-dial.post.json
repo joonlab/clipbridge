@@ -1,0 +1,27 @@
+{
+  "id": "phone.call-dial.post",
+  "about": "맥에서 전화 걸기(cli/phone-call <번호>). 폰은 다이얼러에 번호를 채워 연다(ACTION_DIAL, 전화 권한 없음). 통화 버튼은 폰에서 누른다. 백그라운드 실행이 막히면 탭하면 열리는 알림을 띄우고 opened=false",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/call/dial",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "number": "12345"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "opened": "<bool>",
+      "note": "<string>"
+    }
+  }
+}

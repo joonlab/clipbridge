@@ -523,6 +523,111 @@ def send_alert_result(key, result):
 ALERTS = macnotify.AlertCenter(ALERTER, send_alert_result, log) if ALERTER else None
 
 
+# ── 통화(폰 다이얼러 알림) ─────────────────────────────────────────────────
+# 폰 앱이 통화 알림을 읽어 상태가 바뀔 때 POST /call 로 보낸다. 수신 중이면 받기·거절, 통화 중이면 끊기 버튼이
+# 있는 맥 알림을 띄우고, 누르면 폰 POST /call/action 으로 돌려보낸다. 맥 알림을 그냥 닫으면 아무것도 보내지 않는다
+# (닫기가 거절로 읽히면 안 된다). 이름·번호는 로그에 남기지 않는다.
+
+CALL_STATES = ("ringing", "active", "ended")
+CALL_ACTIONS = ("answer", "decline", "hang_up")
+CALL_LABELS = {"answer": "받기", "decline": "거절", "hang_up": "끊기"}
+CALL_TEXT = {"ringing": "전화가 왔어요", "active": "통화 중"}
+CALL_APP = "전화"
+
+# key → 맥 알림 버튼 순서대로의 동작(alerter 결과의 위치를 동작으로 되돌릴 때 쓴다)
+_call_buttons = {}
+_call_lock = threading.Lock()
+
+
+def clean_call(ev):
+    """폰이 보낸 POST /call 본문을 검사한다. 맞으면 정리한 dict, 아니면 None."""
+    if not isinstance(ev, dict):
+        return None
+    key, pkg, state = ev.get("key"), ev.get("pkg"), ev.get("state")
+    if not isinstance(key, str) or not 0 < len(key) <= 512:
+        return None
+    if not isinstance(pkg, str) or len(pkg) > 255 or state not in CALL_STATES:
+        return None
+    out = {"key": key, "pkg": pkg, "state": state}
+    for k, limit in (("name", 80), ("number", 40)):
+        v = ev.get(k)
+        if v is not None and (not isinstance(v, str) or len(v) > limit):
+            return None
+        out[k] = v.strip() if isinstance(v, str) and v.strip() else None
+    acts = ev.get("actions", [])
+    if not isinstance(acts, list) or any(a not in CALL_ACTIONS for a in acts):
+        return None
+    allowed = {"ringing": ("answer", "decline"), "active": ("hang_up",), "ended": ()}[state]
+    out["actions"] = [a for a in CALL_ACTIONS if a in acts and a in allowed]
+    return out
+
+
+def call_alert(call):
+    """맥 알림에 띄울 (제목, 본문, 버튼 목록). 버튼은 [{"index": 위치, "title": 이름}]."""
+    who = call["name"] or call["number"] or "모르는 번호"
+    actions = [{"index": i, "title": CALL_LABELS[a]} for i, a in enumerate(call["actions"])]
+    return who, CALL_TEXT.get(call["state"], ""), actions
+
+
+def call_action_request(key, result):
+    """맥 통화 알림의 결과 → 폰 POST /call/action 본문. 버튼을 누른 경우만, 아니면 None."""
+    if result.get("kind") != "action":
+        return None
+    with _call_lock:
+        buttons = _call_buttons.get(key, [])
+    i = result.get("index")
+    if not isinstance(i, int) or not 0 <= i < len(buttons):
+        return None
+    return {"key": key, "action": buttons[i]}
+
+
+def send_call_result(key, result):
+    """맥 통화 알림에서 누른 버튼을 폰에 시킨다. (성공여부, error)"""
+    body = call_action_request(key, result)
+    if body is None:
+        return False, "nothing"
+    try:
+        status, reply = phone_post("/call/action", json.dumps(body).encode("utf-8"),
+                                   "application/json; charset=utf-8")
+    except Exception as e:   # noqa: BLE001
+        log(f"⚠️ 통화 {body['action']} 을 폰에 못 보냄 ({type(e).__name__})")
+        return False, type(e).__name__
+    ok = status == 200 and bool(reply and reply.get("ok"))
+    err = None if ok else ((reply or {}).get("error") or f"HTTP {status}")
+    log(f"📞 맥 → 폰 통화 {body['action']} {'ok' if ok else err}")
+    return ok, err
+
+
+def handle_call(call):
+    """POST /call 을 처리한다. 맥 알림을 띄웠으면 True."""
+    key = call["key"]
+    if call["state"] == "ended":
+        with _call_lock:
+            _call_buttons.pop(key, None)
+        if CALL_ALERTS:
+            CALL_ALERTS.remove(key)
+        log("📞 통화 끝남")
+        return False
+    title, text, actions = call_alert(call)
+    with _call_lock:
+        _call_buttons[key] = list(call["actions"])
+    log(f"📞 통화 {call['state']}")
+    if FAKE_MAC:
+        _fake_notify(title, text, actions=[a["title"] for a in actions], call=call["state"])
+    if CALL_ALERTS and CALL_ALERTS.show(key, call["pkg"], CALL_APP, title, text, actions):
+        return True
+    if FAKE_MAC:
+        return True
+    if call["state"] != "ringing":
+        return False         # 버튼 없는 알림으로 «통화 중»까지 띄우면 소음만 된다
+    notify(f"📞 {title}", text)
+    return True
+
+
+# 통화 알림은 따로 둔다(결과를 /call/action 으로 보낸다). 통화는 많아야 두세 건이라 상한을 작게 둔다
+CALL_ALERTS = macnotify.AlertCenter(ALERTER, send_call_result, log, max_live=4, per_app=4) if ALERTER else None
+
+
 def clean_actions(raw):
     """/notify 의 actions 를 검사한다. [{"index": int, "title": str}] 최대 3개, 아니면 빈 목록."""
     out = []
@@ -1145,6 +1250,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._reply(400, {"ok": False, "error": "bad battery"})
                 return
             self._reply(200, {"ok": True, "low": record_battery(state)})
+            return
+
+        if self.path == "/call":
+            n = int(self.headers.get("Content-Length", 0))
+            if n > 4096:
+                self._reply(413, {"ok": False, "error": "too large"})
+                return
+            try:
+                ev = json.loads(self.rfile.read(n).decode("utf-8")) if n else None
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                ev = None
+            call = clean_call(ev)
+            if call is None:
+                self._reply(400, {"ok": False, "error": "bad call"})
+                return
+            self._reply(200, {"ok": True, "shown": handle_call(call)})
             return
 
         if self.path == "/notify-removed":

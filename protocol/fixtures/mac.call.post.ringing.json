@@ -1,0 +1,45 @@
+{
+  "id": "mac.call.post.ringing",
+  "about": "전화가 왔다. 폰 앱이 통화 알림(CallStyle 또는 CATEGORY_CALL)을 읽어 보낸다. 맥은 받기·거절 버튼이 있는 알림을 띄우고, 누르면 폰 POST /call/action 으로 돌려보낸다. 이름·번호는 로그에 남기지 않는다",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/call",
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "json": {
+        "key": "0|com.example.dialer|1|null|10002",
+        "pkg": "com.example.dialer",
+        "state": "ringing",
+        "name": "지어낸 이름",
+        "number": "12345",
+        "actions": [
+          "answer",
+          "decline"
+        ]
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "shown": true
+    }
+  },
+  "effect": {
+    "mac_notification": {
+      "title": "지어낸 이름",
+      "body": "전화가 왔어요",
+      "actions": [
+        "받기",
+        "거절"
+      ],
+      "call": "ringing"
+    }
+  }
+}

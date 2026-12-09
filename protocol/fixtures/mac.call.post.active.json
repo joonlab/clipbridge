@@ -1,0 +1,43 @@
+{
+  "id": "mac.call.post.active",
+  "about": "통화 중. 이름이 없으면 번호를 제목으로 쓴다. 버튼은 끊기 하나",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/call",
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "json": {
+        "key": "0|com.example.dialer|1|null|10002",
+        "pkg": "com.example.dialer",
+        "state": "active",
+        "name": null,
+        "number": "12345",
+        "actions": [
+          "hang_up"
+        ]
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "shown": true
+    }
+  },
+  "effect": {
+    "mac_notification": {
+      "title": "12345",
+      "body": "통화 중",
+      "actions": [
+        "끊기"
+      ],
+      "call": "active"
+    }
+  }
+}

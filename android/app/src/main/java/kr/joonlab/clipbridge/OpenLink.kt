@@ -59,6 +59,43 @@ object OpenLink {
         return false to "알림으로 보냄 (「다른 앱 위에 표시」를 켜면 바로 열린다)"
     }
 
+    /**
+     * 링크가 아닌 화면(예: 다이얼러)도 같은 방식으로 연다. 바로 열 수 있으면 열고, 아니면 탭하면 열리는 알림.
+     * (직접 열었는지, 메시지)
+     */
+    fun launch(ctx: Context, intent: Intent, title: String, text: String, what: String): Pair<Boolean, String> {
+        if (canLaunchDirectly(ctx)) {
+            try {
+                ctx.startActivity(intent)
+                return true to "${what}를 열었다"
+            } catch (e: Exception) {
+                Log.w(TAG, "직접 열기 실패 → 알림으로: ${e.javaClass.simpleName}")
+            }
+        }
+        val id = (title + intent.toUri(0)).hashCode()
+        notifyIntent(ctx, id, title, text, intent)
+        return false to "알림으로 보냄 (「다른 앱 위에 표시」를 켜면 바로 열린다)"
+    }
+
+    private fun notifyIntent(ctx: Context, id: Int, title: String, text: String, intent: Intent) {
+        try {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, "맥에서 보낸 링크", NotificationManager.IMPORTANCE_HIGH))
+            val pi = PendingIntent.getActivity(ctx, id, intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            nm.notify(id, Notification.Builder(ctx, CHANNEL)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setSmallIcon(R.drawable.ic_stat_link)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build())
+        } catch (e: Exception) {
+            Log.w(TAG, "알림 실패: ${e.message}")
+        }
+    }
+
     private fun notifyLink(ctx: Context, uri: Uri, view: Intent) {
         try {
             val nm = ctx.getSystemService(NotificationManager::class.java)

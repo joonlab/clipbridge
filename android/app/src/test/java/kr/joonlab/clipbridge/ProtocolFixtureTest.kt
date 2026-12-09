@@ -1,8 +1,13 @@
 package kr.joonlab.clipbridge
 
 import kr.joonlab.clipbridge.extras.BatteryState
+import kr.joonlab.clipbridge.extras.CallInfo
+import kr.joonlab.clipbridge.extras.Calls
 import kr.joonlab.clipbridge.extras.Media
 import kr.joonlab.clipbridge.extras.MediaInfo
+import kr.joonlab.clipbridge.extras.PhotoAlbum
+import kr.joonlab.clipbridge.extras.PhotoItem
+import kr.joonlab.clipbridge.extras.Photos
 import kr.joonlab.clipbridge.extras.Ring
 import kr.joonlab.clipbridge.extras.RingSession
 import kr.joonlab.clipbridge.notify.NotifyActions
@@ -214,6 +219,15 @@ class ProtocolFixtureTest {
             assertRequest(fx, MacApi.batteryPost(token, b))
             assertTrue(MacApi.parseBattery(sampleBody(fx)).low)
         },
+        // 통화
+        "mac.call.post.ringing" to { fx -> callMacCase(fx) },
+        "mac.call.post.active" to { fx -> callMacCase(fx) },
+        "mac.call.post.ended" to { fx -> callMacCase(fx) },
+        "mac.call.post.bad" to { fx ->
+            val j = fx.req().getJSONObject("body").getJSONObject("json")
+            assertNull("앱은 이 상태를 만들지 않는다", Calls.State.of(j.getString("state")))
+            assertFalse(MacApi.parseCall(sampleBody(fx)).ok)
+        },
         "mac.open.bad-scheme" to { fx ->
             val url = fx.req().getJSONObject("body").getString("text")
             assertNull("앱은 http·https 가 아닌 주소를 고르지 않는다", UrlPick.pick(url))
@@ -305,6 +319,65 @@ class ProtocolFixtureTest {
             assertEquals(400, fx.getJSONObject("response").getInt("status"))
             assertReply(fx, PhoneApi.error("bad request"))
         },
+        // 사진
+        "phone.photos.albums" to { fx ->
+            assertEquals(Photos.Route.Albums, Photos.route(fx.req().getString("path")))
+            val arr = fx.resJson().getJSONArray("albums")
+            val albums = (0 until arr.length()).map { arr.getJSONObject(it).let { a ->
+                PhotoAlbum(a.getString("id"), a.getString("name"), a.getInt("count"), if (a.isNull("cover")) null else a.getString("cover")) } }
+            assertEquals(Photos.ALL, albums[0].id); assertEquals(Photos.ALL_NAME, albums[0].name)
+            assertTrue(albums.all { Photos.validAlbum(it.id) })
+            assertReply(fx, PhoneApi.photoAlbums(Photos.Access.FULL, albums))
+        },
+        "phone.photos.list" to { fx -> photoPageCase(fx) },
+        "phone.photos.list.next" to { fx -> photoPageCase(fx) },
+        "phone.photos.bad" to { fx ->
+            assertNull(Photos.route(fx.req().getString("path")))
+            assertEquals(fx.getJSONObject("response").getInt("status"), Photos.status("bad request"))
+            assertReply(fx, PhoneApi.error("bad request"))
+        },
+        "phone.photos.thumb" to { fx ->
+            assertEquals(Photos.Route.Thumb("42"), Photos.route(fx.req().getString("path")))
+            val res = fx.getJSONObject("response")
+            val jpg = java.util.Base64.getDecoder().decode(res.getString("base64"))
+            assertEquals(0xFF.toByte(), jpg[0]); assertEquals(0xD8.toByte(), jpg[1])
+            assertEquals("image/jpeg", res.getJSONObject("headers").getString("Content-Type"))
+            assertEquals(jpg.size.toString(), res.getJSONObject("headers").getString("Content-Length"))
+        },
+        "phone.photos.original" to { fx -> photoOriginalCase(fx) },
+        "phone.photos.original.range" to { fx -> photoOriginalCase(fx) },
+        "phone.photos.gone" to { fx ->
+            assertEquals(Photos.Route.Original("99"), Photos.route(fx.req().getString("path")))
+            assertEquals(fx.getJSONObject("response").getInt("status"), Photos.status("gone"))
+            assertReply(fx, PhoneApi.error("gone"))
+        },
+        // 통화
+        "phone.call.get" to { fx ->
+            val arr = fx.resJson().getJSONArray("calls")
+            assertReply(fx, PhoneApi.callList(true, (0 until arr.length()).map { callOf(arr.getJSONObject(it)) }))
+        },
+        "phone.call-action.post" to { fx ->
+            val (key, action) = PhoneApi.parseCallAction(fx.req().getJSONObject("body").getJSONObject("json").toString())!!
+            assertEquals(CALL_KEY, key); assertEquals(Calls.Action.ANSWER, action)
+            assertEquals(fx.getJSONObject("response").getInt("status"), PhoneApi.callStatus(null))
+            assertReply(fx, PhoneApi.callReply(null))
+        },
+        "phone.call-action.gone" to { fx ->
+            val (_, action) = PhoneApi.parseCallAction(fx.req().getJSONObject("body").getJSONObject("json").toString())!!
+            assertEquals(Calls.Action.DECLINE, action)
+            assertEquals(fx.getJSONObject("response").getInt("status"), PhoneApi.callStatus("gone"))
+            assertReply(fx, PhoneApi.callReply("gone"))
+        },
+        "phone.call-dial.post" to { fx ->
+            assertEquals("12345", PhoneApi.parseDial(fx.req().getJSONObject("body").getJSONObject("json").toString()))
+            assertReply(fx, PhoneApi.dialReply(false, "알림으로 보냄"))
+            assertReply(fx, PhoneApi.dialReply(true, "다이얼러를 열었다"))
+        },
+        "phone.call-dial.bad" to { fx ->
+            assertNull(PhoneApi.parseDial(fx.req().getJSONObject("body").getJSONObject("json").toString()))
+            assertEquals(fx.getJSONObject("response").getInt("status"), PhoneApi.callStatus("bad number"))
+            assertReply(fx, PhoneApi.error("bad number"))
+        },
         "phone.notify-action.gone" to { fx ->
             assertEquals(PhoneApi.NotifyCommand.Action(KEY, 1), notifyCommand(fx))
             // NotifyActions 가 «알림 없음»을 돌려줄 때의 코드와 응답
@@ -378,6 +451,58 @@ class ProtocolFixtureTest {
     }
 
     // ── 도우미 ────────────────────────────────────────────────────────────
+
+    private val CALL_KEY = "0|com.example.dialer|1|null|10002"
+
+    private fun callOf(j: JSONObject): CallInfo {
+        val acts = j.getJSONArray("actions")
+        return CallInfo(j.getString("key"), j.getString("pkg"), Calls.State.of(j.getString("state"))!!,
+            if (j.isNull("name")) null else j.getString("name"), if (j.isNull("number")) null else j.getString("number"),
+            (0 until acts.length()).map { Calls.Action.of(acts.getString(it))!! }.toSet())
+    }
+
+    /** 폰 앱이 만든 POST /call 이 표본과 같고, 상태에 맞는 동작만 실렸는지 */
+    private fun callMacCase(fx: JSONObject) {
+        val c = callOf(fx.req().getJSONObject("body").getJSONObject("json"))
+        assertEquals("상태에 맞는 동작만", Calls.offered(c.state, Calls.Action.values().toSet()).filter { it in c.actions }.toSet(), c.actions)
+        assertRequest(fx, MacApi.callPost(token, c))
+        assertEquals(fx.resJson().getBoolean("shown"), MacApi.parseCall(sampleBody(fx)).shown)
+    }
+
+    private fun photoItemOf(j: JSONObject, addedSec: Long) = PhotoItem(j.getString("id"), j.getString("name"),
+        j.getString("mime"), j.getLong("taken_ms"), j.getLong("size"), j.getInt("width"), j.getInt("height"), addedSec)
+
+    /** GET /photos 쪽: 경로를 Photos.route 로 읽고, 같은 항목으로 PhoneApi 가 만든 응답(next 포함)이 표본과 같은지 */
+    private fun photoPageCase(fx: JSONObject) {
+        val r = Photos.route(fx.req().getString("path")) as Photos.Route.Page
+        val res = fx.resJson()
+        val arr = res.getJSONArray("items")
+        val added = fx.getJSONObject("effect").getJSONArray("added_sec")
+        val items = (0 until arr.length()).map { photoItemOf(arr.getJSONObject(it), added.getLong(it)) }
+        val access = Photos.Access.values().first { it.wire == res.getString("access") }
+        assertReply(fx, PhoneApi.photoPage(access, items, Photos.nextCursor(items, r.limit)))
+        if (!res.isNull("next")) {
+            // 표본의 next 로 다음 쪽을 부르면 커서가 그대로 읽혀야 한다
+            val next = Photos.route("/photos?album=${r.album}&cursor=${res.getString("next")}&limit=${r.limit}") as Photos.Route.Page
+            assertEquals(Photos.Cursor(items.last().addedSec, items.last().id.toLong()), next.cursor)
+        }
+    }
+
+    /** GET /photos/<id>: 응답 헤더가 PhoneApi.photoOriginalHeaders 와 같고, 본문이 Range 자리부터인지 */
+    private fun photoOriginalCase(fx: JSONObject) {
+        val r = Photos.route(fx.req().getString("path")) as Photos.Route.Original
+        assertEquals("42", r.id)
+        val reqH = fx.req().getJSONObject("headers")
+        val start = Photos.rangeStart(if (reqH.has("Range")) reqH.getString("Range") else null) ?: 0L
+        val file = fx.getJSONObject("effect").getJSONObject("photo_file")
+        val all = file.getString("text").toByteArray(Charsets.UTF_8)
+        val res = fx.getJSONObject("response")
+        assertEquals(if (start > 0) 206 else 200, res.getInt("status"))
+        val h = res.getJSONObject("headers")
+        assertEquals(PhoneApi.photoOriginalHeaders(file.getString("name"), "image/jpeg", all.size.toLong(), start),
+            h.keyList().associateWith { h.getString(it) })
+        assertTrue(all.copyOfRange(start.toInt(), all.size).contentEquals(res.getString("text").toByteArray(Charsets.UTF_8)))
+    }
 
     private fun notice(fx: JSONObject): MacApi.Notice {
         val j = fx.req().getJSONObject("body").getJSONObject("json")

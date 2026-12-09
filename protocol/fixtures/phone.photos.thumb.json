@@ -1,0 +1,22 @@
+{
+  "id": "phone.photos.thumb",
+  "about": "썸네일(긴 변 256px JPEG). 본문은 JPEG 바이트다. 이 표본의 바이트는 앞뒤 표식(FFD8·FFD9)만 맞춘 지어낸 값이다",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/photos/42/thumb",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "image/jpeg",
+      "Content-Length": "22"
+    },
+    "base64": "/9j/4O2RnOuzuCDsjbjrhKTsnbz/2Q=="
+  }
+}

@@ -125,10 +125,11 @@ class HomeModel(ctx: Context) {
     data class Perms(
         val notify: Boolean = true, val battery: Boolean = true, val overlay: Boolean = true,
         val listener: Boolean = true, val smsSend: Boolean = true, val smsRead: Boolean = true,
+        val photos: Boolean = true,
     ) {
         /** 앱 핵심(필수·권장)에서 빠진 개수 */
         val missingCore get() = listOf(notify, battery).count { !it }
-        val missingAll get() = listOf(notify, battery, overlay, listener, smsSend, smsRead).count { !it }
+        val missingAll get() = listOf(notify, battery, overlay, listener, smsSend, smsRead, photos).count { !it }
     }
 
     var perms by mutableStateOf(Perms()); private set
@@ -144,6 +145,7 @@ class HomeModel(ctx: Context) {
             listener = nm.isNotificationListenerAccessGranted(ComponentName(app, NotifyMirror::class.java)),
             smsSend = SmsSender.canSend(app),
             smsRead = SmsReader.canRead(app),
+            photos = kr.joonlab.clipbridge.PhotoLibrary.access(app) != kr.joonlab.clipbridge.extras.Photos.Access.NONE,
         )
     }
 

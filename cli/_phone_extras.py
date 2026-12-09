@@ -1,4 +1,4 @@
-"""phone-battery · phone-media · phone-ring 이 쓰는 도우미. 요청 본문을 만들고 응답을 사람이 읽을 글로 바꾼다.
+"""phone-battery · phone-media · phone-ring · phone-call 이 쓰는 도우미. 요청 본문을 만들고 응답을 사람이 읽을 글로 바꾼다.
 
 셸 스크립트가 `python3 _phone_extras.py <하위명령>` 으로 부르고, 응답 JSON 은 stdin 으로 넘긴다.
 요청 본문의 모양은 protocol/fixtures 의 phone.media.post·phone.ring.post 와 같아야 한다
@@ -12,9 +12,16 @@
   media-body <action> [package]            POST /media 본문
   ring-body start [seconds] | stop         POST /ring 본문
   ring-result                              폰 POST·GET /ring 응답을 글로
+  call                                     폰 GET /call 응답을 글로
+  call-pick <action>                       폰 GET /call 응답에서 그 동작을 누를 수 있는 첫 통화의 key
+  call-action-body <action> <key>          POST /call/action 본문(action: answer|decline|hangup)
+  call-result                              폰 POST /call/action 응답을 글로
+  dial-body <번호>                          POST /call/dial 본문(번호 규칙은 폰 Calls.dialNumber 와 같다)
+  dial-result                              폰 POST /call/dial 응답을 글로
 종료 코드: 응답이 실패면 1, 사용법이 틀리면 2.
 """
 import json
+import re
 import sys
 
 MEDIA_ACTIONS = ("play", "pause", "toggle", "next", "previous")
@@ -28,7 +35,15 @@ ERRORS = {
     "unsupported": "지금 앱이 이 동작을 지원하지 않는다",
     "bad request": "요청 형식이 틀렸다",
     "forbidden": "토큰이 맞지 않는다(clipbridge-pair 로 다시 페어링)",
+    "gone": "그 통화가 이미 끝났다",
+    "no_listener": "폰에서 ClipBridge 알림 접근이 꺼져 있어 통화 알림을 읽을 수 없다",
+    "bad number": "번호 형식이 틀렸다(숫자·*·#·, ·; 와 맨 앞 + 만, 숫자 2~20개)",
 }
+CALL_ACTIONS = ("answer", "decline", "hang_up")
+CALL_ALIASES = {"hangup": "hang_up", "end": "hang_up", "accept": "answer", "reject": "decline",
+                "받기": "answer", "거절": "decline", "끊기": "hang_up"}
+CALL_WORDS = {"answer": "받기", "decline": "거절", "hang_up": "끊기"}
+CALL_STATE = {"ringing": "전화 옴", "active": "통화 중", "ended": "끝남"}
 
 
 # ── 요청 본문 ────────────────────────────────────────────────────────────
@@ -54,6 +69,25 @@ def ring_body(start, seconds=None):
     if seconds is not None:
         body["seconds"] = int(seconds)
     return body
+
+
+def call_action(word):
+    w = (word or "").strip().lower()
+    w = CALL_ALIASES.get(w, w)
+    return w if w in CALL_ACTIONS else None
+
+
+def dial_number(raw):
+    """폰 Calls.dialNumber 와 같은 규칙. 공백·하이픈·괄호·점은 지우고, 숫자·*·#·,·; 와 맨 앞 + 만, 숫자 2~20개."""
+    s = (raw or "").strip()
+    if not s or len(s) > 40:
+        return None
+    s = re.sub(r"[ \-().]", "", s)
+    if not s or not re.fullmatch(r"\+?[0-9*#,;]+", s):
+        return None
+    if not 2 <= sum(ch.isdigit() for ch in s) <= 20:
+        return None
+    return s
 
 
 # ── 응답 → 글 ────────────────────────────────────────────────────────────
@@ -141,6 +175,52 @@ def ring_text(resp):
     return "폰 벨을 껐다", True
 
 
+def call_text(resp):
+    if not isinstance(resp, dict):
+        return "응답을 읽지 못했다", False
+    if not resp.get("ok"):
+        return "실패: " + ERRORS.get(resp.get("error"), str(resp.get("error"))), False
+    if not resp.get("access", True):
+        return ERRORS["no_listener"], False
+    calls = resp.get("calls") or []
+    if not calls:
+        return "지금 통화가 없다", True
+    lines = []
+    for c in calls:
+        who = c.get("name") or c.get("number") or "모르는 번호"
+        acts = " · ".join(CALL_WORDS.get(a, a) for a in c.get("actions") or []) or "누를 수 있는 버튼 없음"
+        lines.append(f"📞 {who} [{CALL_STATE.get(c.get('state'), c.get('state'))}] — {acts}")
+    return "\n".join(lines), True
+
+
+def call_pick(resp, action):
+    """그 동작을 누를 수 있는 첫 통화의 key. 없으면 None."""
+    if not isinstance(resp, dict) or not resp.get("ok"):
+        return None
+    for c in resp.get("calls") or []:
+        if action in (c.get("actions") or []) and isinstance(c.get("key"), str):
+            return c["key"]
+    return None
+
+
+def call_result_text(resp, action=None):
+    if not isinstance(resp, dict):
+        return "응답을 읽지 못했다", False
+    if not resp.get("ok"):
+        return "실패: " + ERRORS.get(resp.get("error"), str(resp.get("error"))), False
+    return f"{CALL_WORDS.get(action, '눌렀다')} → 폰", True
+
+
+def dial_result_text(resp):
+    if not isinstance(resp, dict):
+        return "응답을 읽지 못했다", False
+    if not resp.get("ok"):
+        return "실패: " + ERRORS.get(resp.get("error"), str(resp.get("error"))), False
+    if resp.get("opened"):
+        return "폰 다이얼러에 번호를 채웠다. 폰에서 통화 버튼을 누를 것", True
+    return "폰에 알림을 띄웠다. 알림을 누르면 다이얼러에 번호가 채워진다(«다른 앱 위에 표시»를 켜면 바로 열린다)", True
+
+
 # ── 진입점 ──────────────────────────────────────────────────────────────
 
 def _read_stdin():
@@ -170,6 +250,33 @@ def main(argv):
         text, ok = media_result_text(_read_stdin())
     elif cmd == "ring-result":
         text, ok = ring_text(_read_stdin())
+    elif cmd == "call":
+        text, ok = call_text(_read_stdin())
+    elif cmd == "call-pick":
+        action = call_action(rest[0]) if rest else None
+        key = call_pick(_read_stdin(), action) if action else None
+        if not key:
+            return 1
+        print(key)
+        return 0
+    elif cmd == "call-result":
+        text, ok = call_result_text(_read_stdin(), call_action(rest[0]) if rest else None)
+    elif cmd == "dial-result":
+        text, ok = dial_result_text(_read_stdin())
+    elif cmd == "call-action-body":
+        action = call_action(rest[0]) if rest else None
+        if not action or len(rest) < 2 or not rest[1]:
+            print("call-action-body answer|decline|hangup <key>", file=sys.stderr)
+            return 2
+        print(json.dumps({"key": rest[1], "action": action}, ensure_ascii=False))
+        return 0
+    elif cmd == "dial-body":
+        number = dial_number(rest[0]) if rest else None
+        if not number:
+            print(ERRORS["bad number"], file=sys.stderr)
+            return 2
+        print(json.dumps({"number": number}))
+        return 0
     elif cmd == "media-body":
         action = media_action(rest[0]) if rest else None
         if not action:

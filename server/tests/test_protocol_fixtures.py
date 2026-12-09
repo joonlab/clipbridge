@@ -481,6 +481,107 @@ class MacFixtureTest(unittest.TestCase):
         self.assertEqual((last["actions"], last["reply"]), (["남김"], False))
         self._reset()
 
+    def _fake_alerter(self, output=None, sleep=0):
+        """가짜 alerter: --json 으로 불리면 output 을 내거나 sleep 초 기다린다. 받은 첫 인자를 calls.log 에 적는다."""
+        folder = tempfile.mkdtemp(prefix="fake-alerter-", dir=self.tmp)
+        alerter = os.path.join(folder, "alerter")
+        if output is not None:
+            with open(os.path.join(folder, "out.json"), "w", encoding="utf-8") as f:
+                json.dump(output, f, ensure_ascii=False)
+        body = f'cat "{folder}/out.json"' if output is not None else f"sleep {sleep}"
+        with open(alerter, "w", encoding="utf-8") as f:
+            f.write(f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{folder}/calls.log"\n[ "$1" = "--json" ] && {body}\nexit 0\n')
+        os.chmod(alerter, 0o700)
+        return alerter, folder
+
+    def test_call_alert_button_sends_phone_call_action(self):
+        """맥 통화 알림의 «받기»를 누르면 clipd 가 phone.call-action.post 와 같은 요청을 폰에 보낸다."""
+        import macnotify
+        fx = self.fixtures["phone.call-action.post"]
+        req = fx["request"]
+        c = self.clipd
+        self._reset()
+        alerter, folder = self._fake_alerter(fx["setup"]["call_alerter_output"])
+        got, done = [], threading.Event()
+
+        def on_result(key, res):
+            got.append(c.send_call_result(key, res))
+            done.set()
+
+        phone = FakePhone({req["path"]: (fx["response"]["status"], fx["response"]["json"])})
+        c.PHONE_HOST, c.PHONE_PORT = "127.0.0.1", phone.port
+        c.CALL_ALERTS = macnotify.AlertCenter(alerter, on_result, c.log)
+        try:
+            status, text, _ = self._send(self.fixtures["mac.call.post.ringing"]["request"])
+            self.assertEqual((status, json.loads(text)), (200, {"ok": True, "shown": True}))
+            self.assertTrue(done.wait(5), "통화 알림 결과가 폰으로 가지 않았다")
+            self.assertEqual(len(phone.requests), 1)
+            sent = phone.requests[0]
+            self.assertEqual((sent["method"], sent["path"]), (req["method"], req["path"]))
+            self.assertEqual(json.loads(sent["body"].decode("utf-8")), req["body"]["json"])
+            hdr = {k.lower(): v for k, v in sent["headers"].items()}
+            self.assertEqual(hdr.get("x-clipbridge-token"), TOKEN)
+            self.assertEqual(got, [(True, None)])
+            with open(os.path.join(folder, "calls.log"), encoding="utf-8") as f:
+                args = f.read().splitlines()
+            self.assertIn("--actions=받기,거절", args)
+            self.assertFalse(any(a.startswith("--reply") for a in args), "통화 알림에 답장 칸은 없다")
+        finally:
+            c.CALL_ALERTS = None
+            phone.close()
+            self._reset()
+
+    def test_call_alert_close_sends_nothing(self):
+        """맥 통화 알림을 그냥 닫으면(closed) 폰에 아무것도 보내지 않는다. 닫기가 거절로 읽히면 안 된다."""
+        c = self.clipd
+        c._call_buttons["k"] = ["answer", "decline"]
+        try:
+            self.assertEqual(c.call_action_request("k", {"kind": "action", "index": 1}), {"key": "k", "action": "decline"})
+            for kind in ("dismiss", "click", "timeout", "reply"):
+                self.assertIsNone(c.call_action_request("k", {"kind": kind, "index": 0}), kind)
+            self.assertIsNone(c.call_action_request("k", {"kind": "action", "index": 2}))
+        finally:
+            c._call_buttons.pop("k", None)
+        self.assertIsNone(c.call_action_request("모르는 key", {"kind": "action", "index": 0}))
+        self.assertEqual(c.send_call_result("k", {"kind": "dismiss"}), (False, "nothing"))
+
+    def test_call_ended_removes_live_alert(self):
+        """수신 중 → 통화 중은 같은 알림을 갈아끼우고, ended 는 떠 있던 통화 알림을 치운다(결과는 보내지 않는다)."""
+        import macnotify
+        c = self.clipd
+        self._reset()
+        alerter, folder = self._fake_alerter(sleep=5)
+        results = []
+        c.CALL_ALERTS = macnotify.AlertCenter(alerter, lambda k, r: results.append(r), c.log)
+        try:
+            for fid in ("mac.call.post.ringing", "mac.call.post.active"):
+                status, _, _ = self._send(self.fixtures[fid]["request"])
+                self.assertEqual(status, 200)
+                self.assertEqual(c.CALL_ALERTS.count(), 1)
+            status, text, _ = self._send(self.fixtures["mac.call.post.ended"]["request"])
+            self.assertEqual((status, json.loads(text)), (200, {"ok": True, "shown": False}))
+            self.assertEqual(c.CALL_ALERTS.count(), 0)
+            with open(os.path.join(folder, "calls.log"), encoding="utf-8") as f:
+                self.assertTrue(any(x.startswith("--remove=") for x in f.read().splitlines()))
+            self.assertEqual(results, [])
+        finally:
+            c.CALL_ALERTS = None
+            self._reset()
+
+    def test_clean_call(self):
+        c = self.clipd
+        good = self.fixtures["mac.call.post.ringing"]["request"]["body"]["json"]
+        self.assertEqual(c.clean_call(good)["actions"], ["answer", "decline"])
+        # 상태에 맞지 않는 동작은 버린다(수신 중에 끊기, 통화 중에 받기)
+        self.assertEqual(c.clean_call(dict(good, actions=["hang_up", "answer"]))["actions"], ["answer"])
+        self.assertEqual(c.clean_call(dict(good, state="active", actions=["answer", "hang_up"]))["actions"], ["hang_up"])
+        self.assertEqual(c.clean_call(dict(good, name="  "))["name"], None)
+        for bad in (None, [], dict(good, key=""), dict(good, key=1), dict(good, state="missed"),
+                    dict(good, actions=["mute"]), dict(good, actions="answer"), dict(good, name="x" * 81),
+                    dict(good, number=12345), dict(good, pkg=None)):
+            self.assertIsNone(c.clean_call(bad), bad)
+        self.assertEqual(c.call_alert(c.clean_call(dict(good, name=None, number=None)))[0], "모르는 번호")
+
     def test_every_clipd_route_has_a_fixture(self):
         """clipd.py 에서 처리하는 경로마다 fixture 가 있어야 한다."""
         with open(CLIPD, encoding="utf-8") as f:
@@ -516,8 +617,9 @@ class PhoneFixtureShapeTest(unittest.TestCase):
                 self.assertIsInstance(res["status"], int)
                 if fx["request"]["method"] == "HEAD":
                     self.assertIsNone(res["json"], "HEAD 응답에는 본문이 없다")
-                elif "text" in res:
-                    self.assertNotIn("json", res, "본문은 json 또는 text 중 하나")
+                elif "text" in res or "base64" in res:
+                    self.assertNotIn("json", res, "본문은 json·text·base64 중 하나")
+                    self.assertFalse("text" in res and "base64" in res, "본문은 json·text·base64 중 하나")
                 else:
                     self.assertIsInstance(res["json"], dict)
                     self.assertIn("ok", res["json"])

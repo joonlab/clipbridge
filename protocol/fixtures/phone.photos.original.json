@@ -1,0 +1,30 @@
+{
+  "id": "phone.photos.original",
+  "about": "원본 받기. 본문은 파일 바이트 그대로, 이름은 X-Filename(URLEncoder, 공백은 +)으로 온다. Range: bytes=N- 를 주면 206 으로 그 자리부터 준다",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/photos/42",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "image/jpeg",
+      "Content-Length": "26",
+      "Accept-Ranges": "bytes",
+      "X-Filename": "%ED%91%9C%EB%B3%B8+%EC%82%AC%EC%A7%84+1.jpg"
+    },
+    "text": "지어낸 사진 바이트"
+  },
+  "effect": {
+    "photo_file": {
+      "name": "표본 사진 1.jpg",
+      "text": "지어낸 사진 바이트"
+    }
+  }
+}

@@ -1,6 +1,7 @@
 package kr.joonlab.clipbridge.wire
 
 import kr.joonlab.clipbridge.extras.BatteryState
+import kr.joonlab.clipbridge.extras.CallInfo
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -151,6 +152,11 @@ object MacApi {
         WireRequest("POST", "/battery", linkedMapOf("Content-Type" to JSON, TOKEN_HEADER to token),
             PhoneApi.batteryJson(s).toString().toByteArray(Charsets.UTF_8))
 
+    /** POST /call — 통화 상태가 바뀌었다(CallWatch). 맥은 수신 중이면 받기·거절 버튼이 있는 알림을 띄운다 */
+    fun callPost(token: String, c: CallInfo): WireRequest =
+        WireRequest("POST", "/call", linkedMapOf("Content-Type" to JSON, TOKEN_HEADER to token),
+            PhoneApi.callJson(c).toString().toByteArray(Charsets.UTF_8))
+
     /**
      * POST /pair — 페어링 확정. QR 로 받은 기기 토큰이 있으면 헤더에 싣고,
      * 코드만 입력한 경우(token == null)에는 헤더 없이 보낸다. 그때는 맥이 응답으로 토큰을 준다.
@@ -245,6 +251,10 @@ object MacApi {
 
     /** 실패 응답 {"ok":false,"error":"..."} 의 error. 없으면 빈 문자열 */
     fun parseError(body: String): String = obj(body).optString("error")
+
+    data class CallReply(val ok: Boolean, val shown: Boolean)
+
+    fun parseCall(body: String): CallReply = obj(body).let { CallReply(it.optBoolean("ok"), it.optBoolean("shown")) }
 
     private fun obj(body: String): JSONObject = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
 

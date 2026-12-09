@@ -66,6 +66,7 @@ class NotifyMirror : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
+        CallWatch.listenerConnected(this)
     }
 
     override fun onListenerDisconnected() {
@@ -81,6 +82,8 @@ class NotifyMirror : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         try {
             if (sbn.packageName == packageName) return              // 자기 알림
+            // 통화 알림은 상주 알림이라 아래에서 걸러진다. 먼저 통화로 따로 보낸다(CallWatch → 맥 POST /call)
+            if (CallWatch.posted(sbn)) return
             val n = sbn.notification ?: return
             if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return   // 상주(음악·다운로드)
             if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return   // 묶음 머리글
@@ -134,6 +137,7 @@ class NotifyMirror : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         try {
+            CallWatch.removed(sbn.key)
             val sent = synchronized(forwarded) { forwarded.remove(sbn.key) != null }
             if (!sent) return
             synchronized(quietUntil) { quietUntil.remove(sbn.key) }

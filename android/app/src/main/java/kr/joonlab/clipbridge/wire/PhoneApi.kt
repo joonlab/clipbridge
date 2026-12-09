@@ -1,11 +1,17 @@
 package kr.joonlab.clipbridge.wire
 
 import kr.joonlab.clipbridge.extras.BatteryState
+import kr.joonlab.clipbridge.extras.CallInfo
+import kr.joonlab.clipbridge.extras.Calls
 import kr.joonlab.clipbridge.extras.Media
 import kr.joonlab.clipbridge.extras.MediaInfo
+import kr.joonlab.clipbridge.extras.PhotoAlbum
+import kr.joonlab.clipbridge.extras.PhotoItem
+import kr.joonlab.clipbridge.extras.Photos
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
+import java.net.URLEncoder
 
 /**
  * 폰 수신 서버(ClipServerService, 포트 8788)가 받는 요청을 읽고 응답 본문을 만든다.
@@ -215,6 +221,99 @@ object PhoneApi {
         .put("charging", s.charging)
         .put("plugged", s.plugged)
         .put("temp_c", s.tempC ?: JSONObject.NULL)
+
+    // ── 사진(GET /photos…) ────────────────────────────────────────────────
+
+    /** GET /photos/albums. access 가 none 이면 albums 는 빈 배열이다 */
+    fun photoAlbums(access: Photos.Access, albums: List<PhotoAlbum>): String = JSONObject()
+        .put("ok", true)
+        .put("access", access.wire)
+        .put("albums", JSONArray().also { a ->
+            albums.forEach {
+                a.put(JSONObject().put("id", it.id).put("name", it.name).put("count", it.count)
+                    .put("cover", it.cover ?: JSONObject.NULL))
+            }
+        })
+        .toString()
+
+    /** GET /photos?album=&cursor=&limit= 한 쪽. next 가 null 이면 끝 */
+    fun photoPage(access: Photos.Access, items: List<PhotoItem>, next: String?): String = JSONObject()
+        .put("ok", true)
+        .put("access", access.wire)
+        .put("items", JSONArray().also { a ->
+            items.forEach {
+                a.put(JSONObject().put("id", it.id).put("name", it.name).put("mime", it.mime)
+                    .put("taken_ms", it.takenMs).put("size", it.size).put("width", it.width).put("height", it.height))
+            }
+        })
+        .put("next", next ?: JSONObject.NULL)
+        .toString()
+
+    /**
+     * GET /photos/<id> 응답 헤더(본문은 원본 바이트). start 가 0 보다 크면 206 과 Content-Range.
+     * 파일 이름은 URLEncoder 로 싣는다(맥은 unquote_plus 로 푼다).
+     */
+    fun photoOriginalHeaders(name: String, mime: String, size: Long, start: Long): Map<String, String> {
+        val h = linkedMapOf(
+            "Content-Type" to mime,
+            "Content-Length" to (size - start).toString(),
+            "Accept-Ranges" to "bytes",
+            "X-Filename" to URLEncoder.encode(name, "UTF-8"),
+        )
+        if (start > 0) h["Content-Range"] = "bytes $start-${size - 1}/$size"
+        return h
+    }
+
+    // ── 통화(GET /call, POST /call/action·/call/dial) ─────────────────────
+
+    /** POST /call/action {"key","action"} — 형식이 틀리거나 모르는 action 이면 null(400) */
+    fun parseCallAction(body: String): Pair<String, Calls.Action>? {
+        val j = try { JSONObject(body) } catch (_: Exception) { return null }
+        val key = j.opt("key") as? String ?: return null
+        if (key.isEmpty() || key.length > 512) return null
+        val a = Calls.Action.of(j.opt("action") as? String) ?: return null
+        return key to a
+    }
+
+    /** POST /call/dial {"number"} — 번호 규칙(Calls.dialNumber)에 맞지 않으면 null(400 bad number) */
+    fun parseDial(body: String): String? {
+        val j = try { JSONObject(body) } catch (_: Exception) { return null }
+        return Calls.dialNumber(j.opt("number") as? String)
+    }
+
+    /** 통화 명령 응답의 HTTP 상태. gone 404 · unsupported 422 · no_listener 503 · bad request·bad number 400 */
+    fun callStatus(failure: String?): Int = when (failure) {
+        null -> 200
+        "gone" -> 404
+        "unsupported" -> 422
+        "no_listener" -> 503
+        "bad request", "bad number" -> 400
+        else -> 500
+    }
+
+    fun callReply(failure: String?): String =
+        if (failure == null) JSONObject().put("ok", true).toString() else error(failure)
+
+    fun dialReply(opened: Boolean, note: String): String =
+        JSONObject().put("ok", true).put("opened", opened).put("note", note).toString()
+
+    /** GET /call — 지금 폰에 떠 있는 통화. access=false 면 알림 접근이 꺼져 있어 읽지 못했다 */
+    fun callList(access: Boolean, calls: List<CallInfo>): String = JSONObject()
+        .put("ok", true)
+        .put("access", access)
+        .put("calls", JSONArray().also { a -> calls.forEach { a.put(callJson(it)) } })
+        .toString()
+
+    /** 통화 한 건. 맥 POST /call 본문과 GET /call 의 항목이 같은 모양이다 */
+    fun callJson(c: CallInfo): JSONObject = JSONObject()
+        .put("key", c.key)
+        .put("pkg", c.pkg)
+        .put("state", c.state.wire)
+        .put("name", c.name ?: JSONObject.NULL)
+        .put("number", c.number ?: JSONObject.NULL)
+        .put("actions", JSONArray().also { a ->
+            Calls.Action.values().filter { it in c.actions }.forEach { a.put(it.wire) }
+        })
 
     fun error(message: String): String = JSONObject().put("ok", false).put("error", message).toString()
 }

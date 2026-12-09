@@ -1,0 +1,41 @@
+{
+  "id": "phone.photos.albums",
+  "about": "폰 사진 앨범 목록(cli/phone-photos albums). 맨 앞은 «모든 사진»(id all), 그다음은 최근에 사진이 들어온 앨범 순. id 는 MediaStore BUCKET_ID, cover 는 가장 최근 사진 id. access 는 full·partial(Android 14+ 에서 고른 사진만)·none(권한 없음, albums 는 빈 배열)",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/photos/albums",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "access": "full",
+      "albums": [
+        {
+          "id": "all",
+          "name": "모든 사진",
+          "count": 3,
+          "cover": "42"
+        },
+        {
+          "id": "-1739773001",
+          "name": "Camera",
+          "count": 2,
+          "cover": "42"
+        },
+        {
+          "id": "1028075469",
+          "name": "Screenshots",
+          "count": 1,
+          "cover": "41"
+        }
+      ]
+    }
+  }
+}

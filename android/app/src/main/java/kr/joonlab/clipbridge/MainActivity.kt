@@ -122,6 +122,8 @@ class MainActivity : ComponentActivity() {
 
         override fun askSmsSend() = ask(Manifest.permission.SEND_SMS)
         override fun askSmsRead() = ask(Manifest.permission.READ_SMS)
+        // Android 14+ 는 시스템 창에서 «모두 허용»과 «사진 선택»을 고를 수 있다. 어느 쪽이든 맥에서 둘러볼 수 있다
+        override fun askPhotos() = ask(*kr.joonlab.clipbridge.extras.Photos.permissionsFor(Build.VERSION.SDK_INT).toTypedArray())
 
         override val canAddTile get() = Build.VERSION.SDK_INT >= 33
 

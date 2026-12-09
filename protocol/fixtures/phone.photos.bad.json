@@ -1,0 +1,21 @@
+{
+  "id": "phone.photos.bad",
+  "about": "limit 은 1~200. 범위를 벗어나거나 커서·앨범 형식이 틀리면 400",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/photos?album=all&limit=999",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "ok": false,
+      "error": "bad request"
+    }
+  }
+}

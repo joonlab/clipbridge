@@ -1,0 +1,31 @@
+{
+  "id": "mac.call.post.bad",
+  "about": "state 가 ringing·active·ended 가 아니면 400",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/call",
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "json": {
+        "key": "0|com.example.dialer|1|null|10002",
+        "pkg": "com.example.dialer",
+        "state": "missed",
+        "name": null,
+        "number": null,
+        "actions": []
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "ok": false,
+      "error": "bad call"
+    }
+  }
+}

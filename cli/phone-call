@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# phone-call — 폰 통화를 맥에서 다룬다.
+#
+#   phone-call <번호>                 폰 다이얼러에 번호를 채워 연다. 통화 버튼은 폰에서 누른다
+#   phone-call status                 지금 폰에 떠 있는 통화(전화 옴·통화 중)
+#   phone-call answer | decline       온 전화를 받는다 | 거절한다
+#   phone-call hangup                 통화를 끊는다
+#   phone-call answer --key <key>     통화를 골라서(phone-call status --json 의 key)
+#   --json                            받은 JSON 그대로
+#
+# 받기·거절·끊기는 폰 통화 알림의 버튼을 대신 누른다. 폰에서 ClipBridge 알림 접근이 켜져 있어야 한다.
+# 전화가 오면 맥에도 받기·거절 버튼이 있는 알림이 뜬다(alerter 가 있을 때).
+set -uo pipefail
+CB_DIR="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
+. "$CB_DIR/clipbridge-env.sh"
+X="$CB_DIR/_phone_extras.py"
+die() { printf '%s\n' "$1" >&2; exit "${2:-1}"; }
+
+CMD=""; KEY=""; JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --key) [ $# -ge 2 ] || die "--key 뒤에 key" 2; KEY="$2"; shift ;;
+    --json) JSON=1 ;;
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) [ -z "$CMD" ] || die "명령은 하나만" 2; CMD="$1" ;;
+  esac
+  shift
+done
+[ -n "$CMD" ] || { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+
+cb_need phone
+[ -n "$PHONE_TOKEN" ] || die "토큰이 없다 — clipbridge-pair 로 페어링할 것"
+tok() { printf 'X-ClipBridge-Token: %s\n' "$PHONE_TOKEN"; }
+BASE="http://$PHONE:$PHONE_PORT"
+post() {   # post <경로> <본문>
+  printf '%s' "$2" | curl -s -m 8 -X POST "$BASE$1" -H @<(tok) -H "Content-Type: application/json" --data-binary @-
+}
+
+case "$CMD" in
+  status)
+    resp=$(curl -s -m 5 -H @<(tok) "$BASE/call") || die "폰에 못 닿는다"
+    [ "$JSON" -eq 1 ] && { printf '%s\n' "$resp"; exit 0; }
+    printf '%s' "$resp" | python3 "$X" call ;;
+  answer|decline|hangup|hang_up|end|받기|거절|끊기)
+    if [ -z "$KEY" ]; then
+      list=$(curl -s -m 5 -H @<(tok) "$BASE/call") || die "폰에 못 닿는다"
+      KEY=$(printf '%s' "$list" | python3 "$X" call-pick "$CMD") || {
+        printf '%s' "$list" | python3 "$X" call >&2; die "이 동작을 누를 통화가 없다"; }
+    fi
+    body=$(python3 "$X" call-action-body "$CMD" "$KEY") || exit 2
+    resp=$(post /call/action "$body") || die "폰에 못 닿는다"
+    [ "$JSON" -eq 1 ] && { printf '%s\n' "$resp"; exit 0; }
+    printf '%s' "$resp" | python3 "$X" call-result "$CMD" ;;
+  *)
+    body=$(python3 "$X" dial-body "$CMD") || exit 2
+    resp=$(post /call/dial "$body") || die "폰에 못 닿는다"
+    [ "$JSON" -eq 1 ] && { printf '%s\n' "$resp"; exit 0; }
+    printf '%s' "$resp" | python3 "$X" dial-result ;;
+esac
