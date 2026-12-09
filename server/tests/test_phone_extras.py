@@ -247,6 +247,72 @@ class PhoneBatteryCliTest(CliCase):
         self.assertIn("닿지 않았다", r.stderr)
 
 
+class MediaHelperTest(unittest.TestCase):
+    def setUp(self):
+        self.h = load_helper()
+
+    def test_bodies_match_fixtures(self):
+        self.assertEqual(self.h.media_body(self.h.media_action("toggle")),
+                         fixture("phone.media.post")["request"]["body"]["json"])
+        self.assertEqual(self.h.media_body(self.h.media_action("next"), "com.example.podcast"),
+                         fixture("phone.media.post.package")["request"]["body"]["json"])
+        self.assertEqual(self.h.media_body(self.h.media_action("prev")),
+                         fixture("phone.media.no-session")["request"]["body"]["json"])
+        self.assertIsNone(self.h.media_action("rewind"), "모르는 단어는 보내지 않는다")
+
+    def test_texts(self):
+        text, ok = self.h.media_text(fixture("phone.media.get")["response"]["json"])
+        self.assertTrue(ok)
+        self.assertEqual(text.splitlines(), [
+            "▶ 표본 플레이어: 지어낸 곡 - 지어낸 가수 [재생 중]",
+            "  패키지 com.example.player",
+            "· 표본 팟캐스트: 지어낸 회차 [일시정지]",
+        ])
+        self.assertEqual(self.h.media_text({"ok": True, "access": False, "sessions": []})[1], False)
+        self.assertEqual(self.h.media_result_text(fixture("phone.media.post")["response"]["json"]),
+                         ("일시정지 → com.example.player", True))
+        text, ok = self.h.media_result_text(fixture("phone.media.no-access")["response"]["json"])
+        self.assertFalse(ok)
+        self.assertIn("알림 접근", text)
+
+
+class PhoneMediaCliTest(CliCase):
+    def run_fixture(self, fid, *args):
+        fx = fixture(fid)
+        req = fx["request"]
+        phone = self.phone({(req["method"], req["path"]): (fx["response"]["status"], fx["response"]["json"])})
+        r = self.run_cli("phone-media", *args, phone_port=phone.port)
+        self.assert_sent(phone, fx)
+        self.assertNotIn(TOKEN, r.stdout + r.stderr)
+        return r
+
+    def test_status(self):
+        r = self.run_fixture("phone.media.get")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("▶ 표본 플레이어: 지어낸 곡", r.stdout)
+
+    def test_commands(self):
+        r = self.run_fixture("phone.media.post", "toggle")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "일시정지 → com.example.player"))
+        r = self.run_fixture("phone.media.post.package", "next", "--app", "com.example.podcast")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("지원하지 않는다", r.stdout)
+        r = self.run_fixture("phone.media.no-session", "prev")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("재생 중인 미디어 앱이 없다", r.stdout)
+
+    def test_bad_action_is_not_sent(self):
+        phone = self.phone({})
+        r = self.run_cli("phone-media", "rewind", phone_port=phone.port)
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(phone.requests, [])
+
+    def test_phone_unreachable(self):
+        r = self.run_cli("phone-media")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("못 닿는다", r.stderr)
+
+
 class ClipdBatteryTest(unittest.TestCase):
     """clipd 의 배터리 검사와 «부족» 알림 규칙(내려올 때 한 번)."""
 

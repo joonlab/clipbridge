@@ -1,6 +1,8 @@
 package kr.joonlab.clipbridge
 
 import kr.joonlab.clipbridge.extras.BatteryState
+import kr.joonlab.clipbridge.extras.Media
+import kr.joonlab.clipbridge.extras.MediaInfo
 import kr.joonlab.clipbridge.notify.NotifyActions
 import kr.joonlab.clipbridge.wire.FileTransfer
 import kr.joonlab.clipbridge.wire.MacApi
@@ -248,6 +250,18 @@ class ProtocolFixtureTest {
             assertReply(fx, PhoneApi.smsList(true, fx.resJson().getJSONArray("messages")))
         },
         "phone.error.forbidden" to { fx -> assertReply(fx, PhoneApi.error("forbidden")) },
+        "phone.media.get" to { fx ->
+            val arr = fx.resJson().getJSONArray("sessions")
+            assertReply(fx, PhoneApi.mediaList(true, (0 until arr.length()).map { mediaOf(arr.getJSONObject(it)) }))
+            JSONObject(PhoneApi.mediaList(false, emptyList())).let {
+                assertFalse(it.getBoolean("access")); assertEquals(0, it.getJSONArray("sessions").length())
+            }
+        },
+        "phone.media.post" to { fx -> mediaCase(fx) },
+        "phone.media.post.package" to { fx -> mediaCase(fx) },
+        "phone.media.no-access" to { fx -> mediaCase(fx) },
+        "phone.media.no-session" to { fx -> mediaCase(fx) },
+        "phone.media.bad" to { fx -> mediaCase(fx) },
         "phone.battery.get" to { fx ->
             assertReply(fx, PhoneApi.battery(batteryOf(fx.getJSONObject("effect").getJSONObject("battery"))))
         },
@@ -361,6 +375,37 @@ class ProtocolFixtureTest {
             j.getString("category"), j.getLong("when"), j.getString("key"),
             (0 until acts.length()).map { acts.getJSONObject(it).let { a -> MacApi.NoticeAction(a.getInt("index"), a.getString("title")) } },
             j.getBoolean("reply"))
+    }
+
+    private fun mediaOf(j: JSONObject) = MediaInfo(j.getString("package"), j.getString("app"), j.getString("title"),
+        j.getString("artist"), j.getString("state"), j.getBoolean("can_next"), j.getBoolean("can_previous"))
+
+    /** POST /media 표본: PhoneApi 로 읽고, effect.sessions 상황에서 Media.plan 이 낸 결과가 표본 응답과 같은지 */
+    private fun mediaCase(fx: JSONObject) {
+        val status = fx.getJSONObject("response").getInt("status")
+        val cmd = PhoneApi.parseMediaCommand(fx.req().getJSONObject("body").getJSONObject("json").toString())
+        if (cmd == null) {
+            assertEquals(400, status)
+            assertEquals(400, PhoneApi.mediaStatus("bad request"))
+            assertReply(fx, PhoneApi.error("bad request"))
+            return
+        }
+        val eff = fx.getJSONObject("effect")
+        val sessions = if (eff.isNull("sessions")) null
+            else eff.getJSONArray("sessions").let { a -> (0 until a.length()).map { mediaOf(a.getJSONObject(it)) } }
+        when (val p = Media.plan(sessions, cmd.action, cmd.pkg)) {
+            is Media.Plan.Fail -> {
+                assertEquals("status", status, PhoneApi.mediaStatus(p.why.code))
+                assertReply(fx, PhoneApi.error(p.why.code))
+            }
+            is Media.Plan.Run -> {
+                assertEquals(200, status)
+                assertReply(fx, PhoneApi.mediaReply(p.pkg, p.action))
+                val sent = eff.getJSONObject("sent")
+                assertEquals(sent.getString("package"), p.pkg)
+                assertEquals(sent.getString("action"), p.action.wire)
+            }
+        }
     }
 
     private fun batteryOf(j: JSONObject) = BatteryState(j.getInt("level"), j.getBoolean("charging"),

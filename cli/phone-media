@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# phone-media — 폰에서 재생 중인 음악·영상을 맥에서 보고 다룬다.
+#
+#   phone-media                       재생 중인 앱·제목·가수
+#   phone-media toggle                재생/일시정지 바꾸기
+#   phone-media play | pause          재생 | 일시정지
+#   phone-media next | prev           다음 곡 | 이전 곡
+#   phone-media next --app <패키지>    앱을 지정(phone-media 출력의 «패키지» 줄)
+#   phone-media --json                받은 JSON 그대로
+#
+# 폰에서 ClipBridge 알림 접근이 켜져 있어야 한다(알림 미러링과 같은 권한).
+set -uo pipefail
+CB_DIR="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
+. "$CB_DIR/clipbridge-env.sh"
+X="$CB_DIR/_phone_extras.py"
+die() { printf '%s\n' "$1" >&2; exit 1; }
+
+ACTION=""; APP=""; JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --app) [ $# -ge 2 ] || die "--app 뒤에 패키지 이름"; APP="$2"; shift ;;
+    --json) JSON=1 ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    status) ;;
+    *) [ -z "$ACTION" ] || die "동작은 하나만"; ACTION="$1" ;;
+  esac
+  shift
+done
+
+cb_need phone
+[ -n "$PHONE_TOKEN" ] || die "토큰이 없다 — clipbridge-pair 로 페어링할 것"
+tok() { printf 'X-ClipBridge-Token: %s\n' "$PHONE_TOKEN"; }
+
+if [ -z "$ACTION" ]; then
+  resp=$(curl -s -m 5 -H @<(tok) "http://$PHONE:$PHONE_PORT/media") || die "폰에 못 닿는다"
+  [ "$JSON" -eq 1 ] && { printf '%s\n' "$resp"; exit 0; }
+  printf '%s' "$resp" | python3 "$X" media; exit $?
+fi
+
+body=$(python3 "$X" media-body "$ACTION" ${APP:+"$APP"}) || exit 2
+resp=$(printf '%s' "$body" | curl -s -m 8 -X POST "http://$PHONE:$PHONE_PORT/media" \
+  -H @<(tok) -H "Content-Type: application/json" --data-binary @-) || die "폰에 못 닿는다"
+[ "$JSON" -eq 1 ] && { printf '%s\n' "$resp"; exit 0; }
+printf '%s' "$resp" | python3 "$X" media-result

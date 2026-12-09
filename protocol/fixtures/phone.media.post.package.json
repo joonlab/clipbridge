@@ -1,0 +1,49 @@
+{
+  "id": "phone.media.post.package",
+  "about": "앱을 지정해 다음 곡. 지정한 앱이 다음 곡을 지원하지 않으면 422 unsupported",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/media",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "action": "next",
+        "package": "com.example.podcast"
+      }
+    }
+  },
+  "response": {
+    "status": 422,
+    "json": {
+      "ok": false,
+      "error": "unsupported"
+    }
+  },
+  "effect": {
+    "sessions": [
+      {
+        "package": "com.example.player",
+        "app": "표본 플레이어",
+        "title": "지어낸 곡",
+        "artist": "지어낸 가수",
+        "state": "playing",
+        "can_next": true,
+        "can_previous": true
+      },
+      {
+        "package": "com.example.podcast",
+        "app": "표본 팟캐스트",
+        "title": "지어낸 회차",
+        "artist": "",
+        "state": "paused",
+        "can_next": false,
+        "can_previous": false
+      }
+    ]
+  }
+}

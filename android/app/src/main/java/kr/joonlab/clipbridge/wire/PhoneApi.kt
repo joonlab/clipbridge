@@ -1,6 +1,8 @@
 package kr.joonlab.clipbridge.wire
 
 import kr.joonlab.clipbridge.extras.BatteryState
+import kr.joonlab.clipbridge.extras.Media
+import kr.joonlab.clipbridge.extras.MediaInfo
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
@@ -84,6 +86,50 @@ object PhoneApi {
 
     fun notifyCommandReply(failure: String?): String =
         if (failure == null) JSONObject().put("ok", true).toString() else error(failure)
+
+    /** POST /media {"action","package"?} — package 를 빼면 재생 중인 앱 */
+    data class MediaCommand(val action: Media.Action, val pkg: String?)
+
+    /** 형식이 틀리거나 모르는 action 이면 null(400 bad request) */
+    fun parseMediaCommand(body: String): MediaCommand? {
+        val j = try { JSONObject(body) } catch (_: Exception) { return null }
+        val action = Media.Action.of(j.opt("action") as? String) ?: return null
+        val pkg = j.opt("package")
+        if (pkg != null && pkg != JSONObject.NULL && (pkg !is String || pkg.isEmpty() || pkg.length > 255)) return null
+        return MediaCommand(action, pkg as? String)
+    }
+
+    /** 미디어 명령 응답의 HTTP 상태. no_access 503 · no_session 404 · unsupported 422 · bad request 400 */
+    fun mediaStatus(failure: String?): Int = when (failure) {
+        null -> 200
+        Media.Failure.NO_ACCESS.code -> 503
+        Media.Failure.NO_SESSION.code -> 404
+        Media.Failure.UNSUPPORTED.code -> 422
+        "bad request" -> 400
+        else -> 500
+    }
+
+    /** POST /media 성공 응답. action 은 실제로 보낸 동작(toggle 은 play·pause 로 바뀐다) */
+    fun mediaReply(pkg: String, action: Media.Action): String =
+        JSONObject().put("ok", true).put("package", pkg).put("action", action.wire).toString()
+
+    /** GET /media. access=false 면 알림 접근이 꺼져 있어 세션을 읽지 못했다(sessions 는 빈 배열) */
+    fun mediaList(access: Boolean, sessions: List<MediaInfo>): String = JSONObject()
+        .put("ok", true)
+        .put("access", access)
+        .put("sessions", JSONArray().also { a ->
+            sessions.forEach { s ->
+                a.put(JSONObject()
+                    .put("package", s.pkg)
+                    .put("app", s.app)
+                    .put("title", s.title)
+                    .put("artist", s.artist)
+                    .put("state", s.state)
+                    .put("can_next", s.canNext)
+                    .put("can_previous", s.canPrevious))
+            }
+        })
+        .toString()
 
     /** POST /fetch — 맥이 내보낸 파일을 받아 가라(cli/file2phone). id 는 내용의 SHA-256 */
     data class Fetch(val id: String, val name: String, val size: Long, val mime: String)

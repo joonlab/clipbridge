@@ -242,6 +242,11 @@ class ClipServerService : Service() {
                         else reply(out, 200, PhoneApi.battery(b))
                         return@use
                     }
+                    if (method == "GET" && path == "/media") {
+                        val (access, sessions) = MediaRemote.list(applicationContext)
+                        reply(out, 200, PhoneApi.mediaList(access, sessions))
+                        return@use
+                    }
                     if (method == "GET" && path.startsWith("/sms")) {
                         val sq = PhoneApi.parseSmsQuery(path)
                         val rows = SmsReader.query(applicationContext, sq.limit, sq.q, sq.with)
@@ -364,6 +369,23 @@ class ClipServerService : Service() {
                             // 답장 글은 기록하지 않는다
                             if (failure == null) Log.i(TAG, "맥 알림 명령 ${path.substringAfterLast('/')}")
                             reply(out, PhoneApi.notifyCommandStatus(failure), PhoneApi.notifyCommandReply(failure))
+                        }
+
+                        // 재생·일시정지·다음·이전(cli/phone-media). 알림 접근이 있어야 된다
+                        "/media" -> {
+                            if (len <= 0 || len > MAX_BYTES) {
+                                reply(out, 413, PhoneApi.error("bad length"))
+                                return@use
+                            }
+                            val cmd = PhoneApi.parseMediaCommand(String(readBody(input, len.toInt()), Charsets.UTF_8))
+                            if (cmd == null) {
+                                reply(out, 400, PhoneApi.error("bad request"))
+                                return@use
+                            }
+                            when (val r = MediaRemote.command(applicationContext, cmd.action, cmd.pkg)) {
+                                is MediaRemote.Result.Ok -> reply(out, 200, PhoneApi.mediaReply(r.pkg, r.action))
+                                is MediaRemote.Result.Fail -> reply(out, PhoneApi.mediaStatus(r.why.code), PhoneApi.error(r.why.code))
+                            }
                         }
 
                         "/sms" -> {

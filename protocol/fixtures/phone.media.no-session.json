@@ -1,0 +1,29 @@
+{
+  "id": "phone.media.no-session",
+  "about": "재생 앱이 없다(또는 지정한 앱의 세션이 없다)",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/media",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "action": "previous"
+      }
+    }
+  },
+  "response": {
+    "status": 404,
+    "json": {
+      "ok": false,
+      "error": "no_session"
+    }
+  },
+  "effect": {
+    "sessions": []
+  }
+}
