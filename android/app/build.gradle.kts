@@ -99,4 +99,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.12.4")
+
+    // 보안 기본값 회귀 테스트(JVM). 소스·매니페스트를 읽어 금지 패턴을 찾는다 — src/test 참고
+    testImplementation("junit:junit:4.13.2")
 }

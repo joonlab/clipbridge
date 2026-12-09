@@ -157,6 +157,16 @@ adb shell pm grant kr.joonlab.clipbridge android.permission.READ_SMS   # 문자 
 - 폰 앱의 `ClipReceiver`(`kr.joonlab.clipbridge.SET_CLIP` 방송)는 처음에 adb 시험용으로 다른 앱에도 열려 있었습니다. 맥 CLI 와 `clipd` 는 이 방송을 쓰지 않고 수신 서버의 `POST /clip` 으로 보냅니다. 열려 있으면 같은 폰의 다른 앱이 폰 클립보드를 덮어쓸 수 있어 `exported="false"` 로 닫았습니다. adb 로 시험할 때는 `clip2phone` 이나 `curl` 로 `POST /clip` 을 부릅니다.
 - 다른 앱에 열려 있는 컴포넌트는 이유가 있는 것만 남겼습니다. `MainActivity`(실행 아이콘), `ShareActivity`(공유 시트·텍스트 선택 메뉴), `BootReceiver`(부팅·앱 교체 방송, 서비스를 띄우기만 함), `ClipTileService`·`NotifyMirror`(시스템만 붙을 수 있는 권한으로 보호). 이 목록은 `android/app/src/test` 의 `SecurityDefaultsTest` 가 확인합니다.
 
+보안 기본값은 테스트로 확인합니다. 둘 다 폰이나 실행 중인 `clipd` 없이 돕니다.
+
+```bash
+android/gradlew -p android :app:testDebugUnitTest      # 소스·매니페스트에서 금지 패턴을 찾는다
+python3 -B -m unittest discover -s server/tests -v    # clipd 를 127.0.0.1 임의 포트에 띄워 확인한다
+```
+
+- `SecurityDefaultsTest`(JVM): 0.0.0.0 바인딩 폴백, URL 쿼리 토큰, 권한 보호도 이유도 없는 exported 컴포넌트, 토큰 없는 `/health` 의 상세 응답이 다시 들어오면 실패합니다.
+- `server/tests/test_clipd.py`: 쿼리 토큰 거부, 헤더 토큰 통과, Basic 인증, `/health` 응답 범위, 바인딩 주소 고르기를 확인합니다. `CLIPBRIDGE_FAKE_MAC=1` 로 띄우므로 맥 클립보드와 알림센터를 건드리지 않습니다.
+
 ## 알려진 한계
 
 - **폰 → 맥 클립보드는 완전 자동이 안 됩니다.** Android 10+ 는 포커스가 없는 앱의 클립보드 읽기를 막고, Android 17 에서 로그 읽기 + 오버레이 우회도 `Denying clipboard access … not in focus` 로 막히는 것을 확인했습니다. 그래서 타일을 눌러 잠깐 창을 띄운 뒤 읽는 두 동작 방식입니다. KDE Connect 도 같은 이유로 타일 방식을 씁니다.
