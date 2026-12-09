@@ -139,6 +139,14 @@ class CrossPlatformE2ETest {
         assertEquals(200, w.status)
         assertTrue(MacApi.parseWatch(w.body).on)
 
+        // 7-1) 배터리 보고: 처음 값, 15% 로 내려온 값(맥 알림 한 번), 더 내려간 값(다시 알리지 않음)
+        for ((level, low) in listOf(40 to false, 15 to true, 14 to false)) {
+            val br = mac.send(MacApi.batteryPost(deviceToken,
+                kr.joonlab.clipbridge.extras.BatteryState(level, false, "none", 30.5)))
+            assertEquals(br.body, 200, br.status)
+            assertEquals("level $level", low, MacApi.parseBattery(br.body).low)
+        }
+
         // 8) 틀린 토큰은 403
         val forbidden = mac.send(MacApi.clipPost("z".repeat(43), "막혀야 함"))
         assertEquals(403, forbidden.status)
