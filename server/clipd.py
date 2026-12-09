@@ -111,6 +111,28 @@ def pick_tailscale_ip(ifconfig_text):
     return None
 
 
+# 시험용 열기 주소(scripts/e2e.sh). 가짜 백엔드(CLIPBRIDGE_FAKE_MAC=1)일 때, 루프백 주소에만 연다.
+TEST_LOOPBACK = ("127.0.0.1",)
+
+
+def test_listen_addr(cfg):
+    """CLIPBRIDGE_TEST_LISTEN=127.0.0.1:<포트>(0 이면 임의 포트) 을 (주소, 포트) 로. 없으면 None.
+
+    진짜 클립보드를 쓰는 상태(FAKE_MAC 아님)나 루프백이 아닌 주소면 ValueError — 시험 설정으로
+    Tailscale 바깥에 열리는 일을 막는다."""
+    raw = cfg.get("CLIPBRIDGE_TEST_LISTEN", "").strip()
+    if not raw:
+        return None
+    if cfg.get("CLIPBRIDGE_FAKE_MAC", "") in ("", "0"):
+        raise ValueError("CLIPBRIDGE_TEST_LISTEN 은 CLIPBRIDGE_FAKE_MAC=1 과 함께만 쓴다")
+    host, _, port = raw.rpartition(":")
+    if host not in TEST_LOOPBACK:
+        raise ValueError(f"CLIPBRIDGE_TEST_LISTEN 은 루프백 주소만 받는다: {host!r}")
+    if not port.isdigit() or not 0 <= int(port) <= 65535:
+        raise ValueError(f"CLIPBRIDGE_TEST_LISTEN 포트가 잘못됐다: {port!r}")
+    return host, int(port)
+
+
 def tailscale_ip():
     """utun 중 100.64/10 (CGNAT, Tailscale 대역) 주소를 찾는다."""
     out = subprocess.run(["ifconfig"], capture_output=True, text=True).stdout
@@ -711,6 +733,23 @@ if __name__ == "__main__":
         print("⚠️ CLIPBRIDGE_PHONE_HOST 가 비어 있고 페어링한 폰도 없다 — 맥→폰 방향은 동작하지 않는다"
               " (clipbridge-pair 로 페어링할 것)", file=sys.stderr)
     os.makedirs(STATE_DIR, exist_ok=True)
+
+    # 시험 모드(scripts/e2e.sh): 루프백 임의 포트, 가짜 클립보드·알림, 클립보드 감시 없음
+    try:
+        test_addr = test_listen_addr(CFG)
+    except ValueError as e:
+        print(f"❌ {e}", file=sys.stderr)
+        sys.exit(2)
+    if test_addr:
+        srv = QuietHTTPServer(test_addr, Handler)
+        log(f"clipd 시험 모드 — http://{test_addr[0]}:{srv.server_address[1]}")
+        print(f"LISTENING {srv.server_address[1]}", flush=True)
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        sys.exit(0)
+
     ip = tailscale_ip()
     if not ip:
         # 모든 인터페이스로 열지 않는다. launchd(KeepAlive)가 다시 띄우므로 Tailscale 이 뜨면 이어진다.
@@ -720,7 +759,7 @@ if __name__ == "__main__":
     log(f"clipd 시작 — http://{ip}:{PORT}  (Tailscale 전용 바인딩)")
 
     # 맥 클립보드 변경 → 폰으로. clipwatch 가 없으면 이 방향만 조용히 꺼진다.
-    if os.path.exists(CLIPWATCH):
+    if os.path.exists(CLIPWATCH) and not FAKE_MAC:
         threading.Thread(target=clipboard_watcher, daemon=True).start()
         log(f"맥→폰 자동 동기화 {'켜짐' if watch_enabled() else '꺼짐'} "
             f"→ {pairing.phone_target(PAIRS, PHONE_HOST)[0] or '(폰 주소 없음)'}:{PHONE_PORT}")

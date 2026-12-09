@@ -145,6 +145,22 @@ class ClipdSecurityTest(unittest.TestCase):
         self.assertEqual(pick(with_ts), "100.101.102.103")
         self.assertIsNone(pick("\tinet 100.64.0\n\tinet 100.300.1.1\n"))
 
+    def test_test_listen_only_loopback_with_fake_backend(self):
+        """시험 모드(CLIPBRIDGE_TEST_LISTEN)는 가짜 백엔드와 127.0.0.1 에서만 열린다."""
+        f = self.clipd.test_listen_addr
+        self.assertIsNone(f({}))
+        self.assertEqual(f({"CLIPBRIDGE_FAKE_MAC": "1", "CLIPBRIDGE_TEST_LISTEN": "127.0.0.1:0"}), ("127.0.0.1", 0))
+        self.assertEqual(f({"CLIPBRIDGE_FAKE_MAC": "1", "CLIPBRIDGE_TEST_LISTEN": "127.0.0.1:18787"}),
+                         ("127.0.0.1", 18787))
+        for bad in ({"CLIPBRIDGE_TEST_LISTEN": "127.0.0.1:0"},                       # 진짜 클립보드
+                    {"CLIPBRIDGE_FAKE_MAC": "0", "CLIPBRIDGE_TEST_LISTEN": "127.0.0.1:0"},
+                    {"CLIPBRIDGE_FAKE_MAC": "1", "CLIPBRIDGE_TEST_LISTEN": ":0"},     # 모든 인터페이스
+                    {"CLIPBRIDGE_FAKE_MAC": "1", "CLIPBRIDGE_TEST_LISTEN": "100.101.102.103:0"},
+                    {"CLIPBRIDGE_FAKE_MAC": "1", "CLIPBRIDGE_TEST_LISTEN": "127.0.0.1:x"}):
+            with self.subTest(bad):
+                with self.assertRaises(ValueError):
+                    f(bad)
+
     def test_source_has_no_wildcard_bind(self):
         with open(CLIPD, encoding="utf-8") as f:
             src = f.read()

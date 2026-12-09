@@ -61,3 +61,13 @@ dependencies {
     testImplementation("org.json:json:20250517")
 }
 
+// scripts/e2e.sh 가 넘기는 CLIPBRIDGE_E2E_* 환경변수를 테스트 JVM 에 그대로 준다(없으면 E2E 테스트는 건너뛴다).
+// 이 값들은 실행 중인 시험 서버를 가리키므로, 그때는 테스트 결과를 캐시에서 꺼내지 않는다.
+tasks.withType<Test>().configureEach {
+    val e2e = System.getenv().filterKeys { it.startsWith("CLIPBRIDGE_E2E_") }
+    e2e.forEach { (k, v) -> environment(k, v) }
+    if (e2e.isNotEmpty()) {
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+    }
+}
