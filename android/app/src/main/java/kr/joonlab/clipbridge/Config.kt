@@ -1,16 +1,40 @@
 package kr.joonlab.clipbridge
 
+import android.content.Context
+
+/** 페어링 전에 맥으로 보내려 하면 나는 예외. 화면 문구는 Words.netCause 가 고른다. */
+class NotPairedException : IllegalStateException("not paired")
+
 /**
- * 맥(clipd) 주소와 공유 토큰. 소스에 두지 않고 빌드 때 넣는다(app/build.gradle.kts 의 cfg()).
- * 값은 android/clipbridge.properties 또는 환경변수 CLIPBRIDGE_MAC_HOST / CLIPBRIDGE_TOKEN.
+ * 맥(clipd) 주소와 기기 토큰. APK 에는 넣지 않고 «맥과 페어링»으로 받는다(PairStore, Keystore 로 암호화).
+ * 앱 프로세스가 뜰 때 ClipBridgeApp 이 load() 를 부른다.
  */
 object Config {
-    /** 맥의 Tailscale 주소. tailnet 안에서는 네트워크가 바뀌어도 이 주소가 유지된다. */
-    val MAC_HOST: String = BuildConfig.MAC_HOST
-    const val MAC_PORT = 8787
-    val MAC_BASE: String get() = "http://$MAC_HOST:$MAC_PORT"
-
-    /** 맥과 나눠 갖는 토큰. tailnet 안이라도 같은 폰의 다른 앱·다른 기기는 막는다. */
-    val TOKEN: String = BuildConfig.CLIPBRIDGE_TOKEN
     const val TOKEN_HEADER = "X-ClipBridge-Token"
+
+    @Volatile private var pair: PairStore.Paired? = null
+
+    fun load(ctx: Context) { pair = PairStore(ctx).load() }
+
+    /** 페어링을 마쳤을 때 저장하고 바로 쓰게 한다. */
+    fun savePairing(ctx: Context, host: String, port: Int, token: String) {
+        pair = PairStore(ctx).save(host, port, token)
+    }
+
+    fun forget(ctx: Context) {
+        PairStore(ctx).clear()
+        pair = null
+    }
+
+    val paired: Boolean get() = pair != null
+    val pairedAt: Long get() = pair?.at ?: 0L
+
+    /** 맥의 Tailscale 주소. 페어링 전이면 빈 값 */
+    val MAC_HOST: String get() = pair?.host ?: ""
+    val MAC_PORT: Int get() = pair?.port ?: PairUri.DEFAULT_PORT
+    /** 페어링 전에 부르면 NotPairedException — 엉뚱한 주소로 보내지 않는다. */
+    val MAC_BASE: String get() = pair?.let { "http://${it.host}:${it.port}" } ?: throw NotPairedException()
+
+    /** 이 기기의 토큰. 맥으로 보낼 때 헤더에 싣고, 맥에서 오는 요청(수신 서버)도 이 값으로 확인한다. 페어링 전이면 빈 값 */
+    val TOKEN: String get() = pair?.token ?: ""
 }

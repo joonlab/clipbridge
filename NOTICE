@@ -1,0 +1,15 @@
+ClipBridge
+MIT 라이선스(LICENSE). 아래 제3자 코드와 자료를 포함하거나 참고했다.
+
+1. Unison (MIT License, Copyright (c) 2026 Venu005)
+   폰 앱의 페어링 QR 읽기 코드 두 파일은 Unison 의 같은 이름 파일 구조를 따라 썼다.
+   - android/app/src/main/java/kr/joonlab/clipbridge/ui/QrScanner.kt
+   - android/app/src/main/java/kr/joonlab/clipbridge/ui/qr/QrDecode.kt
+   라이선스 전문: third_party/Unison-MIT.txt
+
+2. Pretendard 글꼴 (SIL Open Font License 1.1)
+   라이선스 전문: third_party/Pretendard-OFL.txt
+
+3. 빌드 때 받는 라이브러리(소스는 저장소에 없다)
+   - ZXing core (Apache License 2.0) — QR 디코드
+   - AndroidX CameraX (Apache License 2.0) — 카메라 미리보기·프레임

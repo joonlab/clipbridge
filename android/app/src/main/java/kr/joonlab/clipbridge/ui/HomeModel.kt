@@ -31,8 +31,21 @@ class HomeModel(ctx: Context) {
     private val prefs = app.getSharedPreferences("ui", Context.MODE_PRIVATE)
 
     companion object {
-        // 맥(clipd) 주소 — 빌드 때 넣은 값(Config)
+        // 맥(clipd) 주소 — 페어링으로 받은 값(Config). 페어링 전이면 NotPairedException
         val MAC_BASE: String get() = kr.joonlab.clipbridge.Config.MAC_BASE
+    }
+
+    // ── 페어링 ───────────────────────────────────────────────────────────
+    var paired by mutableStateOf(kr.joonlab.clipbridge.Config.paired); private set
+    var pairedTo by mutableStateOf(pairLabel()); private set
+    var pairOpen by mutableStateOf(false)
+
+    private fun pairLabel() = kr.joonlab.clipbridge.Config.let { if (it.paired) "${it.MAC_HOST}:${it.MAC_PORT}" else "" }
+
+    fun refreshPairing() {
+        paired = kr.joonlab.clipbridge.Config.paired
+        pairedTo = pairLabel()
+        if (!paired) { macHost = null; prefs.edit().remove("macHost").remove("macLastOk").apply(); macLastOk = 0L }
     }
 
     // ── 맥 연결 ──────────────────────────────────────────────────────────
@@ -53,6 +66,7 @@ class HomeModel(ctx: Context) {
 
     suspend fun checkMac() {
         if (checking) return
+        if (!kr.joonlab.clipbridge.Config.paired) { mac = Mac.Offline("NotPairedException"); watch = null; return }
         checking = true
         if (mac !is Mac.Online) mac = Mac.Checking
         val r = withContext(Dispatchers.IO) {

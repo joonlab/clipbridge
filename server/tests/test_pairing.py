@@ -80,6 +80,25 @@ class UriTest(unittest.TestCase):
             pairing.build_uri("1.2.3.4", 8787, pairing.new_code())
 
 
+class CrossLanguageTest(unittest.TestCase):
+    """폰 앱 PairUriTest.kt 와 같은 예시 문자열. 한쪽 규칙만 바뀌면 둘 중 하나가 깨진다."""
+    WITH_TOKEN = ("clipbridge://pair?v=1&host=100.101.102.103&port=8787&code=ABCD2345"
+                  "&token=xxxxxxxxxxxxxxxxxxxx_-YYYYYYYYYYYYYYYYYYYYY")
+    NO_TOKEN = "clipbridge://pair?v=1&host=my-mac.tail1234.ts.net&port=8787&code=ZZZZ9999"
+
+    def test_same_strings_as_android(self):
+        token = "x" * 20 + "_-" + "Y" * 21
+        self.assertEqual(pairing.build_uri(HOST, 8787, "ABCD2345", token), self.WITH_TOKEN)
+        self.assertEqual(pairing.build_uri("my-mac.tail1234.ts.net", 8787, "ZZZZ9999"), self.NO_TOKEN)
+
+    def test_host_rule_matches_android(self):
+        for h, ok in [("100.64.0.0", True), ("100.127.255.255", True), ("mac", True),
+                      ("100.63.255.255", False), ("100.128.0.1", False), ("1.2.3", False),
+                      ("::1", False), ("a/b", False), ("", False)]:
+            with self.subTest(host=h):
+                self.assertEqual(pairing.valid_host(h), ok)
+
+
 class StoreTest(unittest.TestCase):
 
     def setUp(self):

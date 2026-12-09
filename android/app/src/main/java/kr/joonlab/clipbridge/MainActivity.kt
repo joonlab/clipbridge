@@ -125,6 +125,19 @@ class MainActivity : ComponentActivity() {
 
         override val canAddTile get() = Build.VERSION.SDK_INT >= 33
 
+        override fun paired() {
+            model.refreshPairing()
+            snack.show("맥과 페어링했어요")
+            lifecycleScope.launch { model.checkMac() }
+        }
+
+        override fun forgetPairing() {
+            Config.forget(this@MainActivity)
+            model.refreshPairing()
+            snack.show("페어링을 지웠어요. 맥에서도 clipbridge-pair remove 로 지워 주세요.")
+            lifecycleScope.launch { model.checkMac() }
+        }
+
         override fun addTile() {
             if (Build.VERSION.SDK_INT < 33) return
             val sbm = getSystemService(StatusBarManager::class.java)

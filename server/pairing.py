@@ -69,6 +69,9 @@ def valid_host(host):
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
+        # «1.2.3» 처럼 숫자와 점만 있는 것은 이름으로 보지 않는다(폰 앱 PairUri.validHost 와 같은 규칙)
+        if all(c.isdigit() or c == "." for c in host):
+            return False
         return bool(HOST_RE.match(host))
     return ip.version == 4 and ip in TAILNET_V4
 

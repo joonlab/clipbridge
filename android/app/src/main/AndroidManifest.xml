@@ -17,8 +17,14 @@
     <!-- 읽기 전용 조회 (맥에서 문자 검색·확인) -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 맥과 페어링할 때 QR 을 읽는다(런타임 승인 필요). 카메라가 없어도 코드 직접 입력으로 된다 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- allowBackup=false: 페어링 토큰을 푸는 Keystore 키는 백업되지 않아, 복원해도 쓸 수 없는 값만 옮겨진다 -->
     <application
+        android:name=".ClipBridgeApp"
+        android:allowBackup="false"
         android:label="ClipBridge"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"

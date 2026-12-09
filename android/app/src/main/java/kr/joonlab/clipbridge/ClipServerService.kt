@@ -48,7 +48,7 @@ class ClipServerService : Service() {
         private const val RETRY_MS = 15_000L
         private const val RETRY_SHORT_MS = 5_000L
 
-        /** 맥과 나눠 갖는 토큰(빌드 때 주입). tailnet 안이라도 같은 폰의 다른 앱은 막는다. */
+        /** 페어링으로 받은 기기 토큰(Keystore 로 암호화해 저장). 페어링 전이면 빈 값이라 모든 요청을 거절한다. */
         val TOKEN: String get() = Config.TOKEN
 
         @Volatile var running = false

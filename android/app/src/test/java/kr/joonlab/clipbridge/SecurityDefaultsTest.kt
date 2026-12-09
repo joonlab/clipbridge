@@ -76,7 +76,9 @@ class SecurityDefaultsTest {
 
     @Test fun noTokenInQueryString() {
         for ((name, code) in mainSources()) {
-            assertFalse("$name: 토큰을 URL 쿼리에 싣는다",
+            // PairUri.kt 는 예외: clipbridge://pair?…&token= 은 QR 안에만 있는 값이고 HTTP 요청 주소가 아니다.
+            // (PairClient 는 그 토큰을 헤더로 보낸다 — 아래 pairClientSendsTokenInHeader)
+            if (name != "PairUri.kt") assertFalse("$name: 토큰을 URL 쿼리에 싣는다",
                 Regex("""[?&]token=""", RegexOption.IGNORE_CASE).containsMatchIn(code))
             assertFalse("$name: 쿼리에서 토큰을 읽는다",
                 Regex("""params\[\s*"token"\s*]""").containsMatchIn(code))
@@ -84,6 +86,12 @@ class SecurityDefaultsTest {
         val server = code("ClipServerService.kt")
         assertTrue("수신 서버가 토큰을 헤더에서 읽지 않는다", server.contains("""headers["x-clipbridge-token"]"""))
         assertTrue("토큰 비교가 상수 시간 비교가 아니다", server.contains("MessageDigest.isEqual("))
+    }
+
+    @Test fun pairClientSendsTokenInHeader() {
+        val c = code("PairClient.kt")
+        assertTrue(c.contains("setRequestProperty(Config.TOKEN_HEADER"))
+        assertFalse("페어링 요청 주소에 쿼리가 붙는다", Regex("""/pair\?""").containsMatchIn(c))
     }
 
     // ── /health ──────────────────────────────────────────────────────────
