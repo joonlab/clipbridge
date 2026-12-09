@@ -292,35 +292,73 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 - **tailnet 을 다른 사람과 같이 쓴다면** Tailscale ACL 로 8787·8788 을 내 기기끼리만 열어 두세요.
 - 보안 동작 가운데 폰에서만 확인할 수 있는 것(Keystore 저장, 망이 바뀔 때 다시 바인딩, exported 컴포넌트의 실제 동작)은 아직 실기에서 확인하지 않았습니다. [docs/VERIFY.md](docs/VERIFY.md) 에 목록이 있습니다.
 
-보안 기본값은 테스트로 확인합니다. 둘 다 폰이나 실행 중인 `clipd` 없이 돕니다.
+## 검증
+
+폰, 실행 중인 `clipd`, 진짜 맥 클립보드·알림센터 없이 돌아가는 자동 테스트는 단위 테스트, 프로토콜 표본, E2E 세 종류입니다. 모든 시험 서버는 127.0.0.1 임의 포트와 임시 폴더를 쓰고, `clipd` 는 `CLIPBRIDGE_FAKE_MAC=1`(클립보드·알림 대신 파일)로 띄웁니다.
+
+### 한 번에 돌리기
+
+저장소 맨 위 폴더에서:
 
 ```bash
-android/gradlew -p android :app:testDebugUnitTest      # 소스·매니페스트에서 금지 패턴을 찾는다
-python3 -B -m unittest discover -s server/tests -v    # clipd 를 127.0.0.1 임의 포트에 띄워 확인한다
+python3 -B -m unittest discover -s server/tests -v          # 맥 쪽(파이썬)
+ANDROID_HOME=~/Library/Android/sdk \
+  android/gradlew -p android :app:testDebugUnitTest          # 폰 쪽(JVM). CrossPlatformE2ETest 는 여기서 건너뜀
+scripts/e2e.sh                                               # 시험용 clipd 와 폰 앱 코드로 주고받는 E2E
+android/gradlew -p android --stop                            # 끝나면 Gradle 데몬을 끈다
 ```
 
-- `SecurityDefaultsTest`(JVM): 0.0.0.0 바인딩 폴백, URL 쿼리 토큰, 권한 보호도 이유도 없는 exported 컴포넌트, 토큰 없는 `/health` 의 상세 응답이 다시 들어오면 실패합니다.
-- `PairUriTest`(JVM): 페어링 URI 인코딩/디코딩, 잘못된 주소·코드·토큰 거부, 빌드 설정에 토큰 주입이 다시 생기지 않는지.
-- `server/tests/test_pairing.py`: URI 인코딩/디코딩(폰 앱과 같은 예시 문자열), 코드 만료, 잘못된 코드·토큰 거부, 5회 잠금, `POST /pair` 확정 전후의 토큰 인증.
-- `NotifyActionsTest`(JVM): 알림 버튼 고르기(최대 3개, 시스템 추천·답장 칸 제외)와 답장 글을 넣을 입력 칸 고르기.
-- `server/tests/test_macnotify.py`: alerter 인자 만들기, 결과(JSON·예전 텍스트) 읽기, 같은 알림 갈아끼우기·폰에서 지울 때 폰으로 되보내지 않기·앱별 3개/전체 20개 상한. 가짜 alerter 스크립트로 돌립니다.
-- `server/tests/test_transfer.py`: 연결이 중간에 끊긴 업로드를 `HEAD` 위치에서 이어 보내기, 이미 받은 파일을 두 번 저장하지 않기, 앞 자리 다시 보내기·뒤로 건너뛰기(409)·해시 불일치, 내려받기 Range·416·원본이 바뀌면 410, 클립보드 이미지 상한·되쏘지 않기, `check_open_url` 경계값.
-- `UrlPickTest`(JVM): 공유 글에서 http·https 주소 고르기, 다른 스킴 거절.
-- `BatteryTest`·`MediaTest`·`RingTest`(JVM): 배터리를 맥에 보낼지(온도만 바뀌면 보내지 않음, 30분마다, 실패 뒤 60초 쉼), 미디어 대상 고르기·toggle·이전 곡 되감기·실패 코드, 벨 시간 5~120초·울리는 중 다시 시작하면 끝날 시각만 늦추기·두 번 끄지 않기, 끝날 때 볼륨·손전등을 되돌리는 코드가 남아 있는지.
-- `server/tests/test_phone_extras.py`: `phone-battery`·`phone-media`·`phone-ring` 을 실제로 돌립니다. 127.0.0.1 임의 포트의 가짜 폰이 표본 응답을 주고, 스크립트가 보낸 요청(경로·헤더·본문)을 표본과 맞춥니다. 폰과 연결되지 않을 때 시험용 clipd 의 마지막 보고로 넘어가는지, 토큰이 출력에 찍히지 않는지, clipd 의 배터리 형식 검사와 «부족» 알림(내려올 때 한 번)도 봅니다.
-- `PhotosTest`·`CallsTest`(JVM): 사진 권한 범위(전체·고른 사진만·없음), 경로·커서·limit 검사, 같은 초에 들어온 사진을 건너뛰지 않는 쪽 나누기, 썸네일 크기, Range. 다이얼러 버튼 이름 → 받기·거절·끊기 규칙(«메시지로 거절»·«스피커» 같은 이름을 잘못 잡지 않는지 포함), 통화 상태 판정, 번호 규칙, 같은 상태를 다시 보내지 않기, 매니페스트에 전화·동영상 권한이 없는지.
-- `server/tests/test_phone_photos_calls.py`: `phone-photos`·`phone-call` 을 가짜 폰에 대고 실제로 돌립니다. 보낸 요청을 표본과 맞추고, 원본을 받다 끊긴 `.part` 에서 Range 로 이어 받는지, 받은 이름을 풀어 같은 이름이 있으면 번호를 붙이는지, 형식이 틀린 번호·커서는 보내지 않는지 봅니다. 맥 통화 알림에서 «받기»를 누르면 clipd 가 폰에 보내는 요청, 알림을 그냥 닫으면 아무것도 보내지 않는지는 `test_protocol_fixtures.py` 가 가짜 alerter 로 봅니다.
-- `server/tests/test_clipd.py`: 쿼리 토큰 거부, 헤더 토큰 통과, Basic 인증, `/health` 응답 범위, 바인딩 주소 고르기를 확인합니다. `CLIPBRIDGE_FAKE_MAC=1` 로 띄우므로 맥 클립보드와 알림센터를 건드리지 않습니다.
+- `android/local.properties` 가 없으면 Gradle 에 `ANDROID_HOME` 이 필요합니다. `e2e.sh` 는 `ANDROID_HOME` 이 비어 있고 `~/Library/Android/sdk` 가 있으면 스스로 채웁니다.
+- 파이썬 파일 하나만: `python3 -B -m unittest discover -s server/tests -p test_transfer.py -v`
+- JVM 클래스 하나만: `android/gradlew -p android :app:testDebugUnitTest --tests '*.PairUriTest'`
+- 네트워크 없이 E2E: `E2E_GRADLE_ARGS=--offline scripts/e2e.sh`
 
-### 프로토콜 계약 테스트와 E2E
+2026-12-10 에 이 저장소에서 돌린 결과: 파이썬 127개 통과, JVM 61개 중 60개 통과·1개 건너뜀(`CrossPlatformE2ETest`, E2E 환경변수가 없을 때), `e2e.sh` 통과.
 
-맥과 폰이 주고받는 형식은 [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md) 에 적었고, 엔드포인트마다 요청·응답 표본을 `protocol/fixtures/` 에 두었습니다. 맥 쪽 `server/tests/test_protocol_fixtures.py` 와 폰 쪽 `ProtocolFixtureTest`(JVM)가 같은 표본을 읽어 각자의 코드로 맞춥니다. 위 두 명령에 함께 들어 있습니다. 엔드포인트를 바꾸면 같은 커밋에 표본도 고칩니다(PROTOCOL.md 8절).
+### 단위 테스트
 
-```bash
-scripts/e2e.sh      # 시험용 clipd(127.0.0.1 임의 포트, 가짜 클립보드)와 폰 앱 코드로 페어링·클립보드·파일(이어받기 포함)·이미지·맥에서 열기·알림·배터리 보고·통화 상태를 주고받는다
-```
+맥 쪽(`server/tests/`):
 
-`e2e.sh` 는 임시 폴더만 쓰고 끝나면 서버를 끄고 지웁니다. 실행 중인 `clipd`(8787)와 진짜 맥 클립보드는 건드리지 않습니다. clipd 가 폰 수신 서버로 보내는 요청은 폰 서버가 Android 서비스라 E2E 에 넣지 못했고, 표본 테스트로만 확인합니다. 폰이 맥에서 파일을 이어 받는 부분은 E2E 가 실제 clipd 와 돌립니다.
+- `test_clipd.py`: 쿼리 토큰 거부, 헤더 토큰 통과, Basic 인증, `/health` 응답 범위, 바인딩 주소 고르기(`pick_tailscale_ip`), 소스에 와일드카드 바인딩이 없는지, `cli/*` 가 URL 에 `token=` 을 싣지 않는지, 시험 모드가 루프백·가짜 백엔드에서만 켜지는지.
+- `test_pairing.py`: URI 인코딩/디코딩(폰 앱과 같은 예시 문자열), 코드 만료, 잘못된 코드·토큰 거부, 5회 잠금, `POST /pair` 확정 전후의 토큰 인증.
+- `test_macnotify.py`: alerter 인자 만들기, 결과(JSON·예전 텍스트) 읽기, 같은 알림 갈아끼우기, 폰에서 지울 때 폰으로 되보내지 않기, 앱별 3개·전체 20개 상한. 가짜 alerter 셸 스크립트로 돌립니다.
+- `test_transfer.py`: 연결이 중간에 끊긴 업로드를 `HEAD` 위치에서 이어 보내기, 이미 받은 파일을 두 번 저장하지 않기, 앞 자리 다시 보내기·뒤로 건너뛰기(409)·해시 불일치, 내려받기 Range·416·원본이 바뀌면 410, 클립보드 이미지 상한·되쏘지 않기, `check_open_url` 경계값.
+- `test_phone_extras.py`: `phone-battery`·`phone-media`·`phone-ring` 셸 스크립트를 임시 HOME 에서 실제로 돌립니다. 가짜 폰이 표본 응답을 주고, 스크립트가 보낸 요청(경로·헤더·본문)을 표본과 맞춥니다. 폰과 연결되지 않을 때 시험용 `clipd` 의 마지막 보고로 넘어가는지, 토큰이 출력에 찍히지 않는지, 배터리 형식 검사와 «부족» 알림(내려올 때 한 번)도 봅니다.
+- `test_phone_photos_calls.py`: `phone-photos`·`phone-call` 을 가짜 폰에 대고 돌립니다. 원본을 받다 끊긴 `.part` 에서 Range 로 이어 받는지, 받은 이름을 정리하고 같은 이름이면 번호를 붙이는지, 형식이 틀린 번호·커서는 보내지 않는지 봅니다.
+
+폰 쪽(`android/app/src/test/`, JVM):
+
+- `SecurityDefaultsTest`: 소스와 매니페스트를 읽어 0.0.0.0 바인딩 폴백, URL 쿼리 토큰, 권한 보호도 이유도 없는 exported 컴포넌트, 토큰 없는 `/health` 의 상세 응답, `ClipReceiver` exported 가 다시 들어오면 실패합니다.
+- `PairUriTest`: 페어링 URI 인코딩/디코딩, 잘못된 주소·코드·토큰 거부, 빌드 설정에 토큰 주입이 다시 생기지 않는지.
+- `NotifyActionsTest`: 알림 버튼 고르기(최대 3개, 시스템 추천·답장 칸 제외)와 답장 글을 넣을 입력 칸 고르기.
+- `UrlPickTest`: 공유 글에서 http·https 주소 고르기, 다른 스킴 거절.
+- `BatteryTest`·`MediaTest`·`RingTest`: 배터리를 맥에 보낼지(온도만 바뀌면 보내지 않음, 30분마다, 실패 뒤 60초 쉼), 미디어 대상 고르기·toggle·이전 곡 되감기·실패 코드, 벨 시간 5~120초·울리는 중 다시 시작하면 끝날 시각만 늦추기·두 번 끄지 않기, 끝날 때 볼륨·손전등을 되돌리는 코드가 남아 있는지.
+- `PhotosTest`·`CallsTest`: 사진 권한 범위, 경로·커서·limit 검사, 같은 초에 들어온 사진을 건너뛰지 않는 쪽 나누기, 썸네일 크기, Range. 다이얼러 버튼 이름 → 받기·거절·끊기 규칙(«메시지로 거절»·«스피커» 같은 이름을 잘못 잡지 않는지 포함), 통화 상태 판정, 번호 규칙, 매니페스트에 전화·동영상 권한이 없는지.
+
+### 프로토콜 표본(fixtures)
+
+맥과 폰이 주고받는 형식은 [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md) 에 적었고, 엔드포인트마다 요청·응답 표본을 `protocol/fixtures/` 에 두었습니다(합성 데이터만). 같은 표본을 두 쪽이 각자의 코드로 맞춥니다.
+
+- 맥 쪽 `server/tests/test_protocol_fixtures.py`: 표본 요청을 시험용 `clipd` 에 그대로 보내 응답과 효과(가짜 클립보드, 받은 파일, 가짜 알림, 페어링 기기, 배터리)를 확인합니다. `clipd` 가 폰으로 보내는 요청(`push_to_phone`, 알림 답장, 통화 버튼)은 가짜 폰과 가짜 alerter 로 받아 `phone.*` 표본과 맞춥니다. `clipd.py` 의 경로마다 표본이 있는지도 봅니다.
+- 폰 쪽 `ProtocolFixtureTest`(JVM): `MacApi` 가 만든 요청이 `mac.*` 표본과 같은지, 표본 응답을 읽어 내는지 봅니다. `PhoneApi` 는 `phone.*` 표본 요청을 읽어 같은 모양의 응답을 내야 합니다. 표본을 새로 넣고 처리를 넣지 않으면 실패합니다.
+
+엔드포인트를 추가하거나 형식을 바꾸면 같은 커밋에 표본, PROTOCOL.md 표 한 줄, 두 테스트의 처리를 같이 넣습니다(PROTOCOL.md 7·8절).
+
+### E2E (`scripts/e2e.sh`)
+
+임시 HOME·설정(600)·상태·받은 파일 폴더를 만들고 `env -i` 로 시험용 `clipd` 를 띄운 뒤, 폰 앱의 JVM 코드(`MacApi`·`MacClient`·`PairUri`·`FileTransfer`)로 `CrossPlatformE2ETest` 를 돌립니다. 순서는 QR 페어링 → 기기 토큰 `/health` → 클립보드 왕복 → 파일(예전 `POST /file`, 1MB 에서 끊고 이어 보내기) → 맥 → 폰 파일(700000바이트에서 끊고 Range 로 이어 받기) → 클립보드 이미지 → 맥에서 열기 → 알림(버튼·답장 정보 포함)과 `/notify-removed` → `/watch` → 배터리 보고(40%·15%·14%) → 통화 상태(수신 중 → 통화 중 → 끝남) → 틀린 토큰 403 입니다.
+
+그다음 스크립트가 맥 쪽을 직접 확인합니다. 가짜 클립보드와 받은 파일을 원본과 `cmp` 하고, `.part` 가 남지 않았는지, 두 번 저장되지 않았는지, 가짜 알림 기록(배터리 «부족» 한 번, 통화 알림 한 번씩), 상대 이름이 `clipd` 로그에 없는지, 페어링 대기 기록이 지워졌는지, Traceback 이 없는지 봅니다. 끝나면 서버를 끄고 임시 폴더를 지웁니다.
+
+`clipd` 가 폰 수신 서버로 보내는 방향(맥 → 폰 클립보드, 알림 답장, 통화 버튼)은 폰 서버가 Android 포그라운드 서비스라 E2E 에 넣지 못했습니다. 이 방향은 위의 표본 테스트로만 확인합니다.
+
+### 테스트가 변경을 잡는지
+
+기능을 넣을 때 코드를 일부러 틀리게 바꿔 테스트가 실패하는지 보고 되돌렸습니다. 예: `MacApi` 의 Content-Type 을 바꾸면 `ProtocolFixtureTest` 가, `clipd` 의 `unquote_plus` 를 `unquote` 로 바꾸면 `e2e.sh` 가, `transfer.finish` 의 해시 확인을 끄면 `[mac.files.put.bad-hash]` 표본이, `Ring.MAX_SECONDS` 를 300 으로 바꾸면 `phone.ring.post.long` 표본이, 통화 버튼 이름 목록에 «통화» 를 넣으면 `CallsTest` 가 실패했습니다.
+
+### 실기 확인
+
+자동 테스트로 확인할 수 없는 것(폰 권한 화면, 카메라, Keystore, 실제 알림·통화·미디어 앱, 진짜 맥 클립보드·알림센터, 실제 tailnet)은 폴드8 에서 직접 확인해야 합니다. 아직 해 보지 않은 항목과 확인 방법은 [docs/VERIFY.md](docs/VERIFY.md) 에 있습니다.
 
 ## 알려진 한계
 
