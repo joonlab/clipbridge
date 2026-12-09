@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Tailscale 주소가 생기거나 바뀌는 것을 알아채 그 주소로 다시 연다 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 켜 두면 백그라운드에서도 링크를 바로 열 수 있다(BAL 제한 해제) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />

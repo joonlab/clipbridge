@@ -8,6 +8,11 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -39,6 +44,9 @@ class ClipServerService : Service() {
         private const val NOTI_ID = 1001
         private const val MAX_BYTES = 256 * 1024
         private const val MAX_FILE_BYTES = 2L * 1024 * 1024 * 1024   // 2GB
+        /** Tailscale 주소가 없을 때 다시 보는 간격. 망 변화 콜백이 오면 그 전에 깬다. */
+        private const val RETRY_MS = 15_000L
+        private const val RETRY_SHORT_MS = 5_000L
 
         /** 맥과 나눠 갖는 토큰(빌드 때 주입). tailnet 안이라도 같은 폰의 다른 앱은 막는다. */
         val TOKEN: String get() = Config.TOKEN
@@ -59,7 +67,10 @@ class ClipServerService : Service() {
         fun stop(ctx: Context) = ctx.stopService(Intent(ctx, ClipServerService::class.java))
     }
 
-    private var server: ServerSocket? = null
+    @Volatile private var server: ServerSocket? = null
+    @Volatile private var stopping = false
+    private val wake = Object()
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
     private var lock: WifiManager.WifiLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -77,55 +88,110 @@ class ClipServerService : Service() {
         } catch (e: Exception) {
             Log.w(TAG, "wifi lock 실패: ${e.message}")
         }
+        registerNetworkCallback()
         thread(name = "clip-server") { serve() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        stopping = true
         running = false
+        netCallback?.let { cb ->
+            try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(cb) } catch (_: Exception) {}
+        }
         try { server?.close() } catch (_: Exception) {}
+        wakeUp()
         try { lock?.release() } catch (_: Exception) {}
         super.onDestroy()
     }
 
     // ── 서버 ────────────────────────────────────────────────────────────────
 
-    /** Tailscale(100.64/10) 주소에만 바인딩한다. 없으면 전체 — 토큰이 막는다. */
+    /**
+     * Tailscale(100.64/10) 주소. 없으면 null — 이때는 열지 않고 기다린다.
+     * 예전에는 없을 때 모든 인터페이스(0.0.0.0)로 열었다. 그러면 공용 Wi-Fi 의 다른 기기에도
+     * 포트가 보여 토큰 하나에만 기대게 된다. 그래서 폴백을 없앴다(BindAddress 참고).
+     */
     private fun tailscaleAddress(): InetAddress? = try {
-        NetworkInterface.getNetworkInterfaces().toList()
-            .flatMap { it.inetAddresses.toList() }
-            .firstOrNull { a ->
-                val h = a.hostAddress ?: ""
-                h.count { it == '.' } == 3 && h.startsWith("100.") &&
-                    (h.split(".")[1].toIntOrNull() ?: 0) in 64..127
-            }
+        val all = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
+        val pick = BindAddress.pick(all.mapNotNull { it.hostAddress })
+        all.firstOrNull { it.hostAddress == pick }
     } catch (e: Exception) { null }
 
     private fun serve() {
-        while (true) {
+        while (!stopping) {
             val addr = tailscaleAddress()
+            if (addr == null) {
+                // Tailscale 이 아직 안 올라왔다. 망 변화 콜백이 깨우거나, 주기 재시도로 다시 본다.
+                if (running || boundTo != "-") { running = false; boundTo = "-"; notifyState() }
+                Log.i(TAG, "Tailscale 주소 없음 — 생길 때까지 기다림")
+                waitForNetwork(RETRY_MS)
+                continue
+            }
             try {
                 val s = ServerSocket()
                 s.reuseAddress = true
-                s.bind(if (addr != null) InetSocketAddress(addr, PORT) else InetSocketAddress(PORT))
+                s.bind(InetSocketAddress(addr, PORT))
                 server = s
                 running = true
-                boundTo = "${addr?.hostAddress ?: "0.0.0.0"}:$PORT"
+                boundTo = "${addr.hostAddress}:$PORT"
                 Log.i(TAG, "수신 서버 시작 — $boundTo")
                 notifyState()
-                while (true) handle(s.accept())
+                while (!stopping) handle(s.accept())
             } catch (e: Exception) {
                 running = false
+                if (stopping) return
                 Log.w(TAG, "서버 중단: ${e.message}")
-                if (server?.isClosed == true && !isRunningWanted) return
-                // Tailscale 이 아직 안 올라왔거나 망이 바뀐 경우 — 잠깐 쉬고 다시
-                try { Thread.sleep(5000) } catch (_: InterruptedException) { return }
+                notifyState()
+                // 망이 바뀌었거나 주소가 사라진 경우 — 잠깐 쉬고 다시
+                waitForNetwork(RETRY_SHORT_MS)
             }
         }
     }
 
-    private val isRunningWanted get() = true
+    private fun waitForNetwork(ms: Long) {
+        synchronized(wake) { try { wake.wait(ms) } catch (_: InterruptedException) {} }
+    }
+
+    private fun wakeUp() {
+        synchronized(wake) { wake.notifyAll() }
+    }
+
+    /**
+     * 망이 바뀌면 불린다. 아직 못 열었으면 기다리던 루프를 깨우고,
+     * 열려 있는데 Tailscale 주소가 사라지거나 바뀌었으면 소켓을 닫아 새 주소로 다시 열게 한다.
+     */
+    private fun onNetworkChanged() {
+        val now = tailscaleAddress()
+        val s = server
+        val bound = s?.takeIf { !it.isClosed }?.inetAddress
+        if (bound != null && bound != now) {
+            Log.i(TAG, "Tailscale 주소 변화 — 다시 연다")
+            try { s.close() } catch (_: Exception) {}
+        }
+        wakeUp()
+    }
+
+    private fun registerNetworkCallback() {
+        try {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            // Tailscale 은 VPN 망이다. 기본 요청은 VPN 을 빼므로 NOT_VPN 조건을 지운다.
+            val req = NetworkRequest.Builder()
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = onNetworkChanged()
+                override fun onLost(network: Network) = onNetworkChanged()
+                override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = onNetworkChanged()
+            }
+            cm.registerNetworkCallback(req, cb)
+            netCallback = cb
+        } catch (e: Exception) {
+            // 콜백이 없어도 주기 재시도로 이어진다
+            Log.w(TAG, "망 변화 콜백 등록 실패: ${e.message}")
+        }
+    }
 
     private fun handle(sock: Socket) {
         thread {
