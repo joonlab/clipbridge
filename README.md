@@ -57,6 +57,9 @@
 | 폰 배터리 보기 | `phone-battery` · `phone-battery --short`. 메뉴바에 두려면 아래 «메뉴바에 폰 배터리(SwiftBar)» | 폰 앱이 퍼센트·충전 상태가 바뀔 때 맥에 알립니다. 폰과 연결되지 않으면 맥이 받은 마지막 값을 «N분 전 보고한 값»으로 보여 줍니다. 충전 중이 아닌데 15% 이하로 내려오면 맥 알림이 한 번 뜹니다 |
 | 폰 음악·영상 다루기 | `phone-media`(지금 재생 중인 것) · `phone-media toggle / play / pause / next / prev` · `--app <패키지>` | 폰에서 알림 접근을 허용해야 합니다(알림 미러링과 같은 권한). 재생 중인 앱이 대상이고, 앱을 지정할 수도 있습니다 |
 | 폰 찾기 | `phone-ring`(30초) · `phone-ring -s 60` · `phone-ring stop` · `phone-ring status` | 알람 볼륨을 최대로 올려 울리고 손전등을 깜빡입니다. 5~120초로 맞추고, 끄면 알람 볼륨을 원래 값으로 되돌립니다. 폰에서는 알림의 «끄기»나 볼륨 버튼으로 끕니다 |
+| 폰 사진 둘러보기·받기 | `phone-photos albums` · `phone-photos list [앨범id] [--limit N] [--cursor 커서]` · `phone-photos get <사진id>… [-o 폴더]` · `phone-photos thumb <사진id>` | 폰 앱에서 «사진 보기»를 허용해야 합니다. Android 14+ 에서 «선택한 사진만»을 고르면 그 사진만 보입니다. 사진만 다루고 동영상은 다루지 않습니다. 원본 받기가 끊기면 다시 실행할 때 받은 자리부터 이어 받습니다 |
+| 전화 받기·거절·끊기 | 전화가 오면 맥 알림에 «받기»·«거절» 버튼이 뜹니다(통화 중에는 «끊기»). 명령으로는 `phone-call status` · `phone-call answer / decline / hangup` | 폰 통화 알림의 버튼을 대신 누르므로 전화 권한이 필요 없고, 알림 접근만 켜면 됩니다. 맥 알림을 그냥 닫으면 아무 일도 하지 않습니다. 삼성 다이얼러에서는 아직 실기로 확인하지 않았습니다(아래 «알려진 한계») |
+| 맥에서 전화 걸기 | `phone-call <번호>` | 폰 다이얼러에 번호를 채워 엽니다. 통화 버튼은 폰에서 누릅니다(전화 권한을 받지 않으려고 바로 걸지 않습니다) |
 | 문자 읽기 | `phone-sms` · `phone-sms read <번호>` · `phone-sms search <키워드>` | 읽기 전용이 기본. `send` 는 매번 확인을 묻고, 실제 발송은 검증하지 않았습니다 |
 | 폰 화면 미러링 | `phone` · `phone off`(폰 화면은 끈 채) · `phone light` · `phone stop` · `make-mirror-app` | scrcpy 래퍼. APK 를 창에 끌어다 놓으면 설치됩니다. `make-mirror-app` 을 한 번 실행하면 「폴드8 화면」「폴드8 화면 (폰 끄고)」 런처 앱이 생겨 Dock·Spotlight·Raycast 에서 클릭 한 번으로 무선 미러링을 엽니다 |
 | 폰을 맥 보조 모니터로 | `screen2 [해상도]` · `screen2 stop` | DeskPad(가상 디스플레이) + Deskreen CE(브라우저 스트리밍). 보기 전용 |
@@ -71,7 +74,7 @@
 flowchart LR
   subgraph Mac["맥"]
     CW["clipwatch (Swift)<br/>NSPasteboard.changeCount"] -->|JSON 한 줄| CD["clipd (Python)<br/>:8787 · launchd"]
-    CLI["CLI<br/>clip2phone · file2phone · link2phone<br/>phone-notify · phone-sms<br/>phone-battery · phone-media · phone-ring"]
+    CLI["CLI<br/>clip2phone · file2phone · link2phone<br/>phone-notify · phone-sms<br/>phone-battery · phone-media · phone-ring<br/>phone-photos · phone-call"]
     KIT["phone · phone-cam · screen2 · phone-home<br/>(scrcpy · OBS · DeskPad · adb)"]
     CD --> NC["맥 알림센터 / pbcopy / 받은 파일 폴더"]
   end
@@ -81,9 +84,9 @@ flowchart LR
     NL["알림 리스너"]
   end
   CD -- "맥→폰 클립보드 (토큰)" --> SRV
-  CLI -- "파일 · 링크 · 문자 · 배터리 · 미디어 · 벨 (토큰)" --> SRV
+  CLI -- "파일 · 링크 · 문자 · 배터리 · 미디어 · 벨 · 사진 · 통화 (토큰)" --> SRV
   TILE -- "텍스트 · 파일 (토큰)" --> CD
-  NL -- "알림 · 배터리 (토큰)" --> CD
+  NL -- "알림 · 배터리 · 통화 상태 (토큰)" --> CD
   KIT -. "adb (무선)" .- Phone
 ```
 
@@ -210,6 +213,8 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 - **문자**: `phone-sms send` 는 폰이 대신 문자를 보냅니다. 기본으로 매번 확인을 묻지만, 토큰을 가진 쪽은 `/sms` 를 직접 부를 수 있습니다. 필요 없으면 SEND_SMS 권한을 주지 마세요.
 - **알림 답장**: 토큰을 가진 쪽은 폰 수신 서버의 `/notify/reply`·`/notify/action`·`/notify/dismiss` 로 폰 알림에 답장하거나 버튼을 누를 수 있습니다. 맥 `clipd` 는 맥 알림에서 사람이 한 일만 보냅니다. 알림 접근을 끄면 이 경로도 함께 막힙니다(503 `no_listener`).
 - **폰 찾기·미디어·배터리**: 토큰을 가진 쪽은 폰 `POST /ring` 으로 폰을 최대 120초 동안 울리고, `POST /media` 로 재생을 멈추거나 넘길 수 있습니다. 벨은 120초를 넘지 않고, 폰에서 볼륨 버튼이나 알림으로 바로 끌 수 있습니다. 미디어 조회는 알림 접근을 켠 경우에만 됩니다. 맥 `clipd` 는 배터리의 퍼센트·충전 상태·온도만 받고, 형식이 틀린 값은 400 으로 거절합니다.
+- **사진**: 토큰을 가진 쪽은 폰 `GET /photos…` 로 사진 목록·썸네일·원본을 읽을 수 있습니다. 앱은 사진(이미지) 권한만 받고 동영상 권한은 받지 않습니다. Android 14+ 에서 «선택한 사진만»을 고르면 고른 사진만 보입니다. 맥에서 사진을 둘러볼 일이 없으면 «사진 보기» 권한을 주지 마세요.
+- **통화**: 토큰을 가진 쪽은 폰 `POST /call/action` 으로 지금 온 전화를 받거나 거절하고 통화를 끊을 수 있습니다. 이 동작은 폰 통화 알림의 버튼을 누르는 것이라 알림 접근을 끄면 함께 막힙니다(503 `no_listener`). 걸기(`POST /call/dial`)는 다이얼러에 번호를 채우기만 하고, 통화 버튼은 사람이 폰에서 누릅니다. 그래서 앱은 `CALL_PHONE`·`ANSWER_PHONE_CALLS` 권한을 받지 않습니다. 맥 `clipd` 는 상대 이름·번호를 로그에 남기지 않습니다.
 - **로그**: 맥 로그에는 클립보드·알림의 **내용 대신 글자 수**만 남깁니다. 비밀번호 관리자에서 복사한 항목(concealed)은 폰으로 보내지 않습니다.
 - 폰 앱의 `ClipReceiver`(`kr.joonlab.clipbridge.SET_CLIP` 방송)는 처음에 adb 시험용으로 다른 앱에도 열려 있었습니다. 맥 CLI 와 `clipd` 는 이 방송을 쓰지 않고 수신 서버의 `POST /clip` 으로 보냅니다. 열려 있으면 같은 폰의 다른 앱이 폰 클립보드를 덮어쓸 수 있어 `exported="false"` 로 닫았습니다. adb 로 시험할 때는 `clip2phone` 이나 `curl` 로 `POST /clip` 을 부릅니다.
 - **맥에서 열기**: 토큰을 가진 쪽은 맥 `POST /open` 으로 맥 브라우저에 주소를 띄울 수 있습니다. 그래서 `clipd` 는 `http`·`https` 이고 호스트가 있는 주소만 열고, `file:`·앱 스킴은 거절합니다. 로그에는 주소 대신 호스트만 남깁니다.
@@ -233,6 +238,8 @@ python3 -B -m unittest discover -s server/tests -v    # clipd 를 127.0.0.1 임�
 - `UrlPickTest`(JVM): 공유 글에서 http·https 주소 고르기, 다른 스킴 거절.
 - `BatteryTest`·`MediaTest`·`RingTest`(JVM): 배터리를 맥에 보낼지(온도만 바뀌면 보내지 않음, 30분마다, 실패 뒤 60초 쉼), 미디어 대상 고르기·toggle·이전 곡 되감기·실패 코드, 벨 시간 5~120초·울리는 중 다시 시작하면 끝날 시각만 늦추기·두 번 끄지 않기, 끝날 때 볼륨·손전등을 되돌리는 코드가 남아 있는지.
 - `server/tests/test_phone_extras.py`: `phone-battery`·`phone-media`·`phone-ring` 을 실제로 돌립니다. 127.0.0.1 임의 포트의 가짜 폰이 표본 응답을 주고, 스크립트가 보낸 요청(경로·헤더·본문)을 표본과 맞춥니다. 폰과 연결되지 않을 때 시험용 clipd 의 마지막 보고로 넘어가는지, 토큰이 출력에 찍히지 않는지, clipd 의 배터리 형식 검사와 «부족» 알림(내려올 때 한 번)도 봅니다.
+- `PhotosTest`·`CallsTest`(JVM): 사진 권한 범위(전체·고른 사진만·없음), 경로·커서·limit 검사, 같은 초에 들어온 사진을 건너뛰지 않는 쪽 나누기, 썸네일 크기, Range. 다이얼러 버튼 이름 → 받기·거절·끊기 규칙(«메시지로 거절»·«스피커» 같은 이름을 잘못 잡지 않는지 포함), 통화 상태 판정, 번호 규칙, 같은 상태를 다시 보내지 않기, 매니페스트에 전화·동영상 권한이 없는지.
+- `server/tests/test_phone_photos_calls.py`: `phone-photos`·`phone-call` 을 가짜 폰에 대고 실제로 돌립니다. 보낸 요청을 표본과 맞추고, 원본을 받다 끊긴 `.part` 에서 Range 로 이어 받는지, 받은 이름을 풀어 같은 이름이 있으면 번호를 붙이는지, 형식이 틀린 번호·커서는 보내지 않는지 봅니다. 맥 통화 알림에서 «받기»를 누르면 clipd 가 폰에 보내는 요청, 알림을 그냥 닫으면 아무것도 보내지 않는지는 `test_protocol_fixtures.py` 가 가짜 alerter 로 봅니다.
 - `server/tests/test_clipd.py`: 쿼리 토큰 거부, 헤더 토큰 통과, Basic 인증, `/health` 응답 범위, 바인딩 주소 고르기를 확인합니다. `CLIPBRIDGE_FAKE_MAC=1` 로 띄우므로 맥 클립보드와 알림센터를 건드리지 않습니다.
 
 ### 프로토콜 계약 테스트와 E2E
@@ -240,7 +247,7 @@ python3 -B -m unittest discover -s server/tests -v    # clipd 를 127.0.0.1 임�
 맥과 폰이 주고받는 형식은 [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md) 에 적었고, 엔드포인트마다 요청·응답 표본을 `protocol/fixtures/` 에 두었습니다. 맥 쪽 `server/tests/test_protocol_fixtures.py` 와 폰 쪽 `ProtocolFixtureTest`(JVM)가 같은 표본을 읽어 각자의 코드로 맞춥니다. 위 두 명령에 함께 들어 있습니다. 엔드포인트를 바꾸면 같은 커밋에 표본도 고칩니다(PROTOCOL.md 8절).
 
 ```bash
-scripts/e2e.sh      # 시험용 clipd(127.0.0.1 임의 포트, 가짜 클립보드)와 폰 앱 코드로 페어링·클립보드·파일(이어받기 포함)·이미지·맥에서 열기·알림·배터리 보고를 주고받는다
+scripts/e2e.sh      # 시험용 clipd(127.0.0.1 임의 포트, 가짜 클립보드)와 폰 앱 코드로 페어링·클립보드·파일(이어받기 포함)·이미지·맥에서 열기·알림·배터리 보고·통화 상태를 주고받는다
 ```
 
 `e2e.sh` 는 임시 폴더만 쓰고 끝나면 서버를 끄고 지웁니다. 실행 중인 `clipd`(8787)와 진짜 맥 클립보드는 건드리지 않습니다. clipd 가 폰 수신 서버로 보내는 요청은 폰 서버가 Android 서비스라 E2E 에 넣지 못했고, 표본 테스트로만 확인합니다. 폰이 맥에서 파일을 이어 받는 부분은 E2E 가 실제 clipd 와 돌립니다.
@@ -256,6 +263,9 @@ scripts/e2e.sh      # 시험용 clipd(127.0.0.1 임의 포트, 가짜 클립보�
 - 페어링 QR 읽기와 Keystore 저장은 빌드와 JVM 테스트까지만 확인했고, 실기에서는 아직 돌려 보지 않았습니다.
 - 파일 이어받기·클립보드 이미지·«맥에서 열기»도 빌드, JVM 테스트, E2E(시험용 clipd)까지만 확인했습니다. 폰 클립보드에 넣은 `content://` 이미지를 다른 앱이 붙여 넣는지, 맥 `«class PNGf»` 붙여 넣기, 실제 tailnet 에서 끊긴 전송은 실기에서 아직 확인하지 않았습니다.
 - 배터리·미디어·벨은 빌드, JVM 테스트, 가짜 폰에 대고 돌린 CLI 테스트, E2E(배터리 보고)까지만 확인했습니다. 실기에서 알람 볼륨 복원, 손전등 깜빡임, 볼륨 버튼으로 끄기, 미디어 앱별 동작은 아직 확인하지 않았습니다.
+- 사진·통화는 빌드, JVM 테스트, 가짜 폰에 대고 돌린 CLI 테스트, E2E(통화 상태를 맥에 보내기)까지만 확인했습니다. 실기에서 MediaStore 조회·썸네일·«선택한 사진만» 동작, 통화 알림 읽기와 받기·거절·끊기는 아직 확인하지 않았습니다.
+- **삼성 다이얼러에서 받기·거절이 되는지는 실기로 확인하지 않았습니다.** CallStyle 알림(Android 12+ 표준)이면 버튼 이름을 보지 않고 알림이 알려 주는 받기·거절·끊기 동작을 그대로 씁니다. CallStyle 이 아닌 통화 알림은 버튼 이름으로 동작을 고르는데, 삼성 다이얼러의 실제 이름이 규칙(«응답»·«거절»·«종료» 등, `extras/Calls.kt` 의 `labelKind`)과 다르면 맥 알림에 버튼이 빠지거나 `phone-call answer` 가 «누를 통화가 없다»로 끝납니다. 이름이 다르면 `labelKind` 목록에 넣고 `CallsTest` 에 한 줄 더하면 됩니다.
+- 맥에서 «전화 걸기»는 다이얼러를 여는 데서 멈춥니다. 바로 걸려면 `CALL_PHONE` 권한과 `ACTION_CALL` 이 필요한데, 권한을 줄이려고 넣지 않았습니다. 화면이 꺼져 있거나 «다른 앱 위에 표시»가 꺼져 있으면 다이얼러 대신 알림이 뜹니다.
 - 미디어 목록의 앱 이름은 Android 11+ 의 패키지 공개 범위 때문에 앱에 따라 패키지 이름으로 나올 수 있습니다.
 - 배터리 보고는 폰 수신 서버(포그라운드 서비스)가 떠 있는 동안만 갑니다. 서비스가 꺼져 있으면 맥에는 마지막 값만 남습니다.
 - 폰 → 맥 파일은 보내기 전에 파일을 한 번 다 읽어 해시를 냅니다. 큰 동영상은 보내기 시작까지 몇 초 걸립니다.

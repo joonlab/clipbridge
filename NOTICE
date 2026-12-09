@@ -20,6 +20,13 @@ MIT 라이선스(LICENSE). 아래 제3자 코드와 자료를 포함하거나 �
    - android/app/src/main/java/kr/joonlab/clipbridge/extras/Media.kt
    - android/app/src/main/java/kr/joonlab/clipbridge/Ringer.kt
    - android/app/src/main/java/kr/joonlab/clipbridge/extras/Ring.kt
+   맥에서 폰 사진을 둘러보는 처리(MediaStore 조회, 날짜·id 커서, 앨범 묶기, 썸네일, 권한 범위)는 Unison 의
+   PhotoLibrary.kt·PhotosBridge.kt 구조를, 통화 알림 읽기와 받기·거절·끊기(CallStyle extra 의 PendingIntent,
+   없으면 버튼 이름으로 고르기)는 CallReader.kt·CallBridge.kt 구조를 참고해 새로 썼다.
+   - android/app/src/main/java/kr/joonlab/clipbridge/PhotoLibrary.kt
+   - android/app/src/main/java/kr/joonlab/clipbridge/extras/Photos.kt
+   - android/app/src/main/java/kr/joonlab/clipbridge/CallWatch.kt
+   - android/app/src/main/java/kr/joonlab/clipbridge/extras/Calls.kt
    라이선스 전문: third_party/Unison-MIT.txt
 
 2. Pretendard 글꼴 (SIL Open Font License 1.1)
