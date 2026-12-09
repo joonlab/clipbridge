@@ -272,7 +272,26 @@ def clipboard_watcher():
         time.sleep(2)
 
 
+class QuietHTTPServer(http.server.ThreadingHTTPServer):
+    """요청마다 스레드를 쓰는 서버. 폰이 응답 전에 끊거나 맥이 잠들며 소켓이 닫힌 경우는 한 줄로만 남긴다.
+
+    단일 스레드 HTTPServer 에서는 폰이 본문을 덜 보내고 멈춘 연결 하나가 rfile.read 에서
+    서버 전체를 붙잡아 폰→맥 전송이 모두 막혔다. 그래서 스레드형 + Handler.timeout 을 쓴다.
+    기본 handle_error 는 traceback 을 stderr 로 쏟아 감시 잡이 장애로 오인하므로 끊김은 조용히 처리한다."""
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionError, TimeoutError, socket.timeout)) or \
+                (isinstance(exc, OSError) and exc.errno == 9):
+            log(f"연결 끊김 {client_address[0]} ({type(exc).__name__})")
+            return
+        super().handle_error(request, client_address)
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
+    timeout = 60    # 소켓 읽기·쓰기 한 번의 상한(총량 아님). 큰 파일 전송은 그대로 된다
+
     def _authorized(self):
         """토큰 확인. 헤더가 기본이고, 헤더를 못 붙이는 폰 브라우저(APK 받기)는 ?token= 으로."""
         got = self.headers.get("X-ClipBridge-Token", "")
@@ -549,4 +568,4 @@ if __name__ == "__main__":
         log("⚠️ clipwatch 가 없다(server/clipwatch) — 맥→폰 자동 동기화 꺼짐."
             " 빌드: swiftc -O -o server/clipwatch server/clipwatch.swift")
 
-    http.server.HTTPServer((ip, PORT), Handler).serve_forever()
+    QuietHTTPServer((ip, PORT), Handler).serve_forever()
