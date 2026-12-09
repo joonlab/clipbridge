@@ -106,11 +106,11 @@ docs/         목업 HTML(docs/mockups) · 이미지(docs/images)
 **1. 설정 파일**
 
 ```bash
-mkdir -p ~/.config/clipbridge
-cp config.example.env ~/.config/clipbridge/clipbridge.env
+cli/install.sh       # 설정 파일이 없으면 만들고, 비어 있는 토큰을 48자 무작위 값으로 채운다(권한 600)
+# 그다음 ~/.config/clipbridge/clipbridge.env 에서 두 주소를 채운다
 # CLIPBRIDGE_MAC_HOST   맥의 Tailscale 주소 (tailscale ip -4)
 # CLIPBRIDGE_PHONE_HOST 폰의 Tailscale 주소
-# CLIPBRIDGE_TOKEN      openssl rand -hex 24 로 만든 값
+# CLIPBRIDGE_TOKEN      install.sh 가 채운다. 이미 있으면 바꾸지 않는다
 ```
 
 맥의 `clipd`, `cli/` 의 모든 명령, 폰 앱 빌드가 이 파일 하나를 봅니다. 폰 앱만 따로 빌드하려면 `android/clipbridge.properties.example` 을 `clipbridge.properties` 로 복사해 같은 값을 넣어도 됩니다(커밋되지 않습니다).
@@ -133,7 +133,7 @@ cli/install.sh                                         # 명령들을 ~/.local/b
 clipbridge-deploy
 ```
 
-빌드·설치·앱 실행·수신 서버 확인까지 합니다. adb 가 안 될 때는 폰 브라우저로 `http://<맥 주소>:8787/?token=<토큰>` 을 열어 APK 를 받을 수도 있습니다.
+빌드·설치·앱 실행·수신 서버 확인까지 합니다. adb 가 안 될 때는 폰 브라우저로 `http://<맥 주소>:8787/` 을 열어 APK 를 받을 수도 있습니다. 인증 창이 뜨면 사용자 이름은 아무거나, 비밀번호에 토큰을 넣습니다. 토큰을 URL(`?token=`)에 싣는 예전 방식은 브라우저 기록과 로그에 토큰이 남아서 막았습니다.
 
 **4. 권한**(폰 앱 화면에서 하나씩 허용하거나 adb 로)
 

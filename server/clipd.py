@@ -6,8 +6,13 @@ Tailscale 인터페이스에만 바인딩한다. tailnet 밖에서는 포트 자
 폰 앱(ClipBridge)이 공유 시트로 받은 텍스트를 여기로 POST 한다.
 
 설정은 ~/.config/clipbridge/clipbridge.env (config.example.env 참고) 또는 환경변수로 준다.
-GET /health 를 뺀 모든 엔드포인트는 X-ClipBridge-Token 헤더(또는 ?token=)를 요구한다.
+GET /health 를 뺀 모든 엔드포인트는 X-ClipBridge-Token 헤더를 요구한다. 토큰은 헤더로만 받는다.
+URL 쿼리(?token=)는 브라우저 기록·프록시 로그·Referer 에 남으므로 받지 않는다.
+헤더를 직접 붙일 수 없는 폰 브라우저(APK 받기)는 HTTP Basic 인증 창에 토큰을 넣는다(Authorization 헤더).
+
+시험용: CLIPBRIDGE_FAKE_MAC=1 이면 pbcopy·pbpaste·맥 알림 대신 STATE_DIR 안의 파일을 쓴다.
 """
+import base64
 import http.server
 import hmac
 import json
@@ -22,6 +27,7 @@ import socket
 import urllib.parse
 import urllib.request
 import urllib.error
+import stat
 
 PORT = 8787
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -60,6 +66,8 @@ PHONE_PORT = 8788
 # 맥과 폰이 나눠 갖는 토큰. 폰 앱 빌드 때 넣은 값(BuildConfig.CLIPBRIDGE_TOKEN)과 같아야 한다.
 TOKEN = CFG.get("CLIPBRIDGE_TOKEN", "")
 MAX_PUSH_CHARS = 100_000
+# install.sh 는 48자(24바이트 hex)를 만든다. 이보다 짧으면 시작은 하되 경고한다.
+MIN_TOKEN_CHARS = 32
 CLIPWATCH = os.path.join(HERE, "clipwatch")
 
 # 실행 중 생기는 상태·로그는 저장소 밖에 둔다 — 로그에는 사적인 흔적이 남는다.
@@ -73,23 +81,74 @@ LOG = os.path.join(STATE_DIR, "clipd.log")
 INBOX = CFG.get("CLIPBRIDGE_INBOX") or os.path.expanduser("~/ClipBridge-inbox")
 
 # adb 가 끊겨도 앱을 폰에 넣을 수 있게, APK 를 HTTP 로 제공한다.
-# 폰 브라우저에서 http://<맥 주소>:8787/?token=<토큰> 을 열어 받는다.
+# 폰 브라우저에서 http://<맥 주소>:8787/ 을 열고, 인증 창의 비밀번호 칸에 토큰을 넣는다(사용자 이름은 아무거나).
 APKS = {
     "clipbridge": os.path.join(REPO, "android/app/build/outputs/apk/debug/app-debug.apk"),
 }
 
 
+def pick_tailscale_ip(ifconfig_text):
+    """ifconfig 출력에서 100.64/10 (CGNAT, Tailscale 대역) IPv4 를 고른다. 없으면 None.
+
+    None 일 때 모든 인터페이스(0.0.0.0)로 여는 폴백은 두지 않는다. 호출 쪽이 시작을 거절한다."""
+    for line in ifconfig_text.splitlines():
+        parts = line.strip().split()
+        if len(parts) < 2 or parts[0] != "inet":
+            continue
+        octets = parts[1].split(".")
+        if len(octets) != 4 or not all(o.isdigit() and int(o) <= 255 for o in octets):
+            continue
+        if octets[0] == "100" and 64 <= int(octets[1]) <= 127:      # CGNAT 대역만
+            return parts[1]
+    return None
+
+
 def tailscale_ip():
     """utun 중 100.64/10 (CGNAT, Tailscale 대역) 주소를 찾는다."""
     out = subprocess.run(["ifconfig"], capture_output=True, text=True).stdout
-    for line in out.splitlines():
-        line = line.strip()
-        if line.startswith("inet 100."):
-            ip = line.split()[1]
-            second = int(ip.split(".")[1])
-            if 64 <= second <= 127:      # CGNAT 대역만
-                return ip
-    return None
+    return pick_tailscale_ip(out)
+
+
+# ── 맥 클립보드·알림 백엔드 ─────────────────────────────────────────────────
+# 시험 때는 진짜 클립보드·알림센터를 건드리지 않도록 파일로 바꾼다.
+FAKE_MAC = CFG.get("CLIPBRIDGE_FAKE_MAC", "") not in ("", "0")
+FAKE_CLIPBOARD = os.path.join(STATE_DIR, "fake-clipboard.txt")
+FAKE_NOTIFY = os.path.join(STATE_DIR, "fake-notify.jsonl")
+
+
+def mac_paste():
+    if FAKE_MAC:
+        try:
+            with open(FAKE_CLIPBOARD, encoding="utf-8") as f:
+                return f.read()
+        except FileNotFoundError:
+            return ""
+    return subprocess.run(["pbpaste"], capture_output=True, text=True).stdout
+
+
+def mac_copy(text):
+    if FAKE_MAC:
+        with open(FAKE_CLIPBOARD, "w", encoding="utf-8") as f:
+            f.write(text)
+        return
+    subprocess.run(["pbcopy"], input=text, text=True)
+
+
+def _fake_notify(title, body):
+    with open(FAKE_NOTIFY, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"title": title, "body": body}, ensure_ascii=False) + "\n")
+
+
+def _warn_loose_config_mode():
+    """설정 파일을 다른 사용자가 읽을 수 있으면 경고한다(토큰이 들어 있다)."""
+    path = os.environ.get("CLIPBRIDGE_CONFIG",
+                          os.path.expanduser("~/.config/clipbridge/clipbridge.env"))
+    try:
+        mode = os.stat(path).st_mode
+    except FileNotFoundError:
+        return
+    if mode & (stat.S_IRWXG | stat.S_IRWXO):
+        print(f"⚠️ {path} 권한이 {oct(mode & 0o777)} 이다 — chmod 600 을 권한다", file=sys.stderr)
 
 
 def log(msg):
@@ -107,6 +166,9 @@ def _as_str(s):
 
 def notify(title, body):
     """맥 알림센터로 알린다 — 파일이 조용히 쌓이면 온 줄도 모른다."""
+    if FAKE_MAC:
+        _fake_notify(title, body)
+        return
     try:
         subprocess.run([
             "osascript", "-e",
@@ -218,6 +280,9 @@ def show_mac_notification(app, title, text, pkg):
     """terminal-notifier 가 있으면 그걸로(앱별 묶음 지원), 없으면 osascript."""
     body = text or title
     sub = title if text else ""
+    if FAKE_MAC:
+        _fake_notify(app, body)
+        return
     tn = shutil.which("terminal-notifier") or "/opt/homebrew/bin/terminal-notifier"
     try:
         subprocess.run([
@@ -293,13 +358,46 @@ class QuietHTTPServer(http.server.ThreadingHTTPServer):
 class Handler(http.server.BaseHTTPRequestHandler):
     timeout = 60    # 소켓 읽기·쓰기 한 번의 상한(총량 아님). 큰 파일 전송은 그대로 된다
 
-    def _authorized(self):
-        """토큰 확인. 헤더가 기본이고, 헤더를 못 붙이는 폰 브라우저(APK 받기)는 ?token= 으로."""
+    def _token_from_headers(self):
+        """헤더에서만 토큰을 읽는다. X-ClipBridge-Token 이 기본이고,
+        헤더를 직접 못 붙이는 폰 브라우저(APK 받기)는 Basic 인증의 비밀번호 칸으로 준다."""
         got = self.headers.get("X-ClipBridge-Token", "")
-        if not got:
-            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-            got = (qs.get("token") or [""])[0]
-        return bool(TOKEN) and hmac.compare_digest(got.encode(), TOKEN.encode())
+        if got:
+            return got
+        auth = self.headers.get("Authorization", "")
+        if auth[:6].lower() == "basic ":
+            try:
+                decoded = base64.b64decode(auth[6:].strip(), validate=True).decode("utf-8")
+            except (ValueError, UnicodeDecodeError):
+                return ""
+            return decoded.partition(":")[2]
+        return ""
+
+    def _authorized(self):
+        """토큰 확인. URL 쿼리(?token=)는 보지 않는다. 비교는 hmac.compare_digest."""
+        got = self._token_from_headers()
+        return bool(TOKEN) and bool(got) and hmac.compare_digest(got.encode(), TOKEN.encode())
+
+    def _query_has_token(self):
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
+        return "token" in q
+
+    def _deny(self):
+        """403 을 돌려준다. 쿼리에 토큰을 실은 요청에는 이유를 알려 준다(예전 방식에서 넘어온 경우)."""
+        if self._query_has_token():
+            self._reply(403, {"ok": False, "error": "token must be sent in X-ClipBridge-Token header, not in the URL"})
+        else:
+            self._reply(403, {"ok": False, "error": "forbidden"})
+
+    def _ask_basic_auth(self):
+        """폰 브라우저가 인증 창을 띄우게 한다. 비밀번호 칸에 토큰을 넣으면 된다."""
+        body = "토큰이 필요합니다. 비밀번호 칸에 CLIPBRIDGE_TOKEN 을 넣으세요.".encode()
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="clipd", charset="UTF-8"')
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _route(self):
         return urllib.parse.urlsplit(self.path).path
@@ -328,13 +426,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _serve_index(self):
         import datetime as dt
-        q = "?token=" + urllib.parse.quote(TOKEN)
         rows = []
         for k, p in APKS.items():
             if os.path.exists(p):
                 st = os.stat(p)
                 built = dt.datetime.fromtimestamp(st.st_mtime).strftime("%m-%d %H:%M")
-                rows.append(f'<li><a href="/apk/{k}{q}">{k}</a> — {st.st_size//1024}KB · {built} 빌드</li>')
+                rows.append(f'<li><a href="/apk/{k}">{k}</a> — {st.st_size//1024}KB · {built} 빌드</li>')
             else:
                 rows.append(f"<li>{k} — 빌드 안 됨</li>")
         html = ("<!doctype html><meta charset=utf-8>"
@@ -361,7 +458,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._reply(200, {"ok": True})
             return
         if not self._authorized():
-            self._reply(403, {"ok": False, "error": "forbidden"})
+            # 브라우저로 여는 APK 페이지만 인증 창을 띄운다. 쿼리 토큰이 붙은 요청은 창 없이 거절한다.
+            if (route in ("/", "/apk") or route.startswith("/apk/")) and not self._query_has_token():
+                self._ask_basic_auth()
+            else:
+                self._deny()
             return
         if route.startswith("/apk/"):
             self._serve_apk(route[len("/apk/"):])
@@ -369,8 +470,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._serve_index()
         elif route == "/clip":
             # 폰이 당겨 가는 경로: 현재 맥 클립보드를 돌려준다
-            text = subprocess.run(["pbpaste"], capture_output=True, text=True).stdout
-            self._reply(200, {"ok": True, "text": text})
+            self._reply(200, {"ok": True, "text": mac_paste()})
         elif route == "/notify-filter":
             self._reply(200, {"ok": True, "filter": notify_filter()})
         elif route == "/notify-stats":
@@ -438,7 +538,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         global _suppress
         # 인증 없이 받던 /clip·/file·/watch 도 이제 토큰을 요구한다(폰 앱·CLI 는 헤더를 붙인다).
         if not self._authorized():
-            self._reply(403, {"ok": False, "error": "forbidden"})
+            self._deny()
             return
         if self.path == "/file":
             self._recv_file()
@@ -447,7 +547,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/watch"):
             n = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(n).decode("utf-8").strip() if n else ""
-            qs = [x for x in self.path.partition("?")[2].split("&") if x and not x.startswith("token=")]
+            qs = [x for x in self.path.partition("?")[2].split("&") if x]
             arg = body or (qs[0] if qs else "")
             if arg in ("on", "off"):
                 set_watch(arg == "on")
@@ -514,8 +614,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == "/push":
             # 수동 전송: 지금 맥 클립보드를 폰으로. 자동 감시와 무관하게 동작한다.
             n = int(self.headers.get("Content-Length", 0))
-            text = self.rfile.read(n).decode("utf-8") if n else \
-                subprocess.run(["pbpaste"], capture_output=True, text=True).stdout
+            text = self.rfile.read(n).decode("utf-8") if n else mac_paste()
             ok, msg = push_to_phone(text)
             if ok:
                 log(f"← 맥 → 폰 (수동) {len(text)}자")
@@ -542,7 +641,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pass
 
         _suppress = text          # 방금 받은 것을 watcher 가 되쏘지 않게
-        subprocess.run(["pbcopy"], input=text, text=True)
+        mac_copy(text)
         log(f"폰 → 맥 {len(text)}자")   # 내용은 남기지 않는다
         self._reply(200, {"ok": True, "chars": len(text)})
 
@@ -555,12 +654,18 @@ if __name__ == "__main__":
         print("❌ CLIPBRIDGE_TOKEN 이 비어 있다 — ~/.config/clipbridge/clipbridge.env 를 채울 것"
               " (config.example.env 참고)", file=sys.stderr)
         sys.exit(1)
+    if len(TOKEN) < MIN_TOKEN_CHARS:
+        print(f"⚠️ CLIPBRIDGE_TOKEN 이 {len(TOKEN)}자로 짧다 — {MIN_TOKEN_CHARS}자 이상을 권한다"
+              " (cli/install.sh 가 새로 만들어 준다)", file=sys.stderr)
+    _warn_loose_config_mode()
     if not PHONE_HOST:
         print("⚠️ CLIPBRIDGE_PHONE_HOST 가 비어 있다 — 맥→폰 방향은 동작하지 않는다", file=sys.stderr)
     os.makedirs(STATE_DIR, exist_ok=True)
     ip = tailscale_ip()
     if not ip:
+        # 모든 인터페이스로 열지 않는다. launchd(KeepAlive)가 다시 띄우므로 Tailscale 이 뜨면 이어진다.
         print("❌ Tailscale IP 를 못 찾았다. Tailscale 이 떠 있는지 확인할 것.", file=sys.stderr)
+        time.sleep(10)
         sys.exit(1)
     log(f"clipd 시작 — http://{ip}:{PORT}  (Tailscale 전용 바인딩)")
 

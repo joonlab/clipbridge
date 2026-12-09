@@ -22,7 +22,7 @@
 
 ## 엔드포인트
 
-**맥 `clipd` (:8787, Tailscale 인터페이스에만 바인딩, `GET /health` 외에는 `X-ClipBridge-Token` 필요 — 폰 브라우저용 `?token=` 도 받는다)**
+**맥 `clipd` (:8787, Tailscale 인터페이스에만 바인딩, `GET /health` 외에는 `X-ClipBridge-Token` 헤더 필요. 토큰은 헤더로만 받는다. 헤더를 못 붙이는 폰 브라우저는 Basic 인증 창의 비밀번호 칸에 토큰을 넣는다. `?token=` 쿼리는 403)**
 
 | | 용도 |
 |---|---|
@@ -33,7 +33,7 @@
 | `POST /push` | 지금 맥 클립보드를 폰으로 즉시 |
 | `GET /clip` | 맥 클립보드 읽기 |
 | `GET·POST /notify-filter`, `GET /notify-stats` | 앱별 알림 필터 |
-| `GET /apk/<키>?token=` | **adb 없이 앱 설치** — 폰 브라우저로 받는다 |
+| `GET /apk/<키>` | **adb 없이 앱 설치** — 폰 브라우저로 받는다(Basic 인증 비밀번호 = 토큰) |
 | `GET /health` | 토큰 없이는 `{"ok":true}` 만. 토큰이 맞으면 맥 이름(`host`)도 준다 |
 
 **폰 `ClipBridge` (:8788, Tailscale 주소에만 바인딩, `GET /health` 외에는 `X-ClipBridge-Token` 필요. Tailscale 주소가 없으면 열지 않고 기다린다)**
