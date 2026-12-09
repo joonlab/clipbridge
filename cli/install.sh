@@ -9,7 +9,7 @@ CB_DIR="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)
 DEST="${1:-$HOME/.local/bin}"
 mkdir -p "$DEST"
 for f in clip2phone file2phone link2phone phone-notify phone-sms clipbridge-deploy \
-         phone phone-cam screen2 phone-home; do
+         phone phone-cam screen2 phone-home clipbridge-pair; do
   chmod +x "$CB_DIR/$f"
   ln -sfn "$CB_DIR/$f" "$DEST/$f"
   echo "  $DEST/$f → cli/$f"
@@ -51,5 +51,5 @@ fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 with os.fdopen(fd, "w", encoding="utf-8") as f:
     f.writelines(lines)
 os.replace(tmp, path)
-print("  토큰: 새로 만들었다(48자, 값은 출력하지 않음). 폰 앱을 다시 빌드해야 같은 값이 들어간다")
+print("  토큰: 새로 만들었다(48자, 값은 출력하지 않음). 폰은 clipbridge-pair 로 페어링한다")
 PY

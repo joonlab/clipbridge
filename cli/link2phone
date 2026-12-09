@@ -26,7 +26,7 @@ case "$url" in
 esac
 
 resp=$(printf '%s' "$url" | curl -s -m 8 -X POST "http://$PHONE:8788/open" \
-  -H "X-ClipBridge-Token: $TOKEN" \
+  -H "X-ClipBridge-Token: $PHONE_TOKEN" \
   -H "Content-Type: text/plain; charset=utf-8" \
   --data-binary @-) || die "폰에 못 닿는다 — 화면을 켜 보고 ClipBridge 수신 알림 확인"
 

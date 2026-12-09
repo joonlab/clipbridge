@@ -7,9 +7,7 @@ set -euo pipefail
 CB_DIR="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
 . "$CB_DIR/clipbridge-env.sh"      # MAC · PHONE · TOKEN (~/.config/clipbridge/clipbridge.env)
 . "$CB_DIR/lib-device.sh"
-cb_need mac phone token
-# 빌드 스크립트(app/build.gradle.kts)가 환경변수로 맥 주소·토큰을 읽는다
-export CLIPBRIDGE_MAC_HOST CLIPBRIDGE_TOKEN
+# 맥 주소·토큰은 APK 에 넣지 않는다. 폰 앱에서 «맥과 페어링»으로 받는다(cli/clipbridge-pair).
 # gradlew 는 org.gradle.java.home 을 읽기 전에 java 를 찾는다 → JDK 21 을 먼저 잡아 둔다
 if [ -z "${JAVA_HOME-}" ] && [ -d /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home ]; then
   export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
@@ -29,11 +27,16 @@ echo "▶ 앱 열기 (수신 서버 기동)"
 adb -s "$DEV" shell am start -n kr.joonlab.clipbridge/.MainActivity >/dev/null 2>&1
 
 # 서버가 뜨는 데 3초를 넘기는 때가 있다(Doze 직후·첫 설치) → 3초 간격 최대 5회 확인.
+if [ -z "$PHONE" ] || [ "$PHONE_TOKEN" = "$TOKEN" ]; then
+  echo "▶ 아직 페어링한 폰이 없다 — 맥에서 clipbridge-pair 를 실행하고 폰 앱의 «맥과 페어링»으로 QR 을 읽을 것"
+  exit 0
+fi
+
 echo "▶ 확인"
 H=""
 for i in 1 2 3 4 5; do
   sleep 3
-  H=$(curl -s -m 6 -H "X-ClipBridge-Token: $TOKEN" "http://$PHONE:8788/health" || true)
+  H=$(curl -s -m 6 -H "X-ClipBridge-Token: $PHONE_TOKEN" "http://$PHONE:8788/health" || true)
   [ -n "$H" ] && break
   echo "  … 아직 응답 없음 ($i/5)"
 done

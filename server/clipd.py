@@ -10,6 +10,9 @@ GET /health 를 뺀 모든 엔드포인트는 X-ClipBridge-Token 헤더를 요�
 URL 쿼리(?token=)는 브라우저 기록·프록시 로그·Referer 에 남으므로 받지 않는다.
 헤더를 직접 붙일 수 없는 폰 브라우저(APK 받기)는 HTTP Basic 인증 창에 토큰을 넣는다(Authorization 헤더).
 
+폰은 페어링(POST /pair, server/pairing.py)으로 받은 기기별 토큰을 쓴다. 설정 파일의 CLIPBRIDGE_TOKEN 은
+맥 쪽 CLI 와 APK 받기 페이지가 쓰고, 기기 토큰도 같은 헤더로 통한다.
+
 시험용: CLIPBRIDGE_FAKE_MAC=1 이면 pbcopy·pbpaste·맥 알림 대신 STATE_DIR 안의 파일을 쓴다.
 """
 import base64
@@ -28,6 +31,9 @@ import urllib.parse
 import urllib.request
 import urllib.error
 import stat
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import pairing  # noqa: E402  (같은 폴더의 server/pairing.py)
 
 PORT = 8787
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -63,8 +69,10 @@ CFG = load_config()
 # 수신 서버로 밀어 넣는다 — adb 는 절전에 끊기므로 쓰지 않는다.
 PHONE_HOST = CFG.get("CLIPBRIDGE_PHONE_HOST", "")   # 폰의 Tailscale 주소
 PHONE_PORT = 8788
-# 맥과 폰이 나눠 갖는 토큰. 폰 앱 빌드 때 넣은 값(BuildConfig.CLIPBRIDGE_TOKEN)과 같아야 한다.
+# 맥 쪽 토큰. CLI 와 APK 받기 페이지가 쓴다. 폰은 페어링으로 받은 기기 토큰을 쓴다(PAIRS).
 TOKEN = CFG.get("CLIPBRIDGE_TOKEN", "")
+# 페어링 대기 기록·기기 목록(설정 파일과 같은 폴더, 600). server/pairing.py 참고
+PAIRS = pairing.PairStore(pairing.config_dir(CFG))
 MAX_PUSH_CHARS = 100_000
 # install.sh 는 48자(24바이트 hex)를 만든다. 이보다 짧으면 시작은 하되 경고한다.
 MIN_TOKEN_CHARS = 32
@@ -207,11 +215,15 @@ def push_to_phone(text):
         return False, "빈 텍스트"
     if len(text) > MAX_PUSH_CHARS:
         return False, f"너무 김 ({len(text)}자 > {MAX_PUSH_CHARS})"
+    # 페어링한 폰이 있으면 그 기기 토큰으로, 주소는 설정값이 우선이고 없으면 페어링 때 본 주소
+    host, token = pairing.phone_target(PAIRS, PHONE_HOST, TOKEN)
+    if not host:
+        return False, "폰 주소 없음(CLIPBRIDGE_PHONE_HOST 또는 페어링)"
     req = urllib.request.Request(
-        f"http://{PHONE_HOST}:{PHONE_PORT}/clip",
+        f"http://{host}:{PHONE_PORT}/clip",
         data=text.encode("utf-8"),
         headers={
-            "X-ClipBridge-Token": TOKEN,
+            "X-ClipBridge-Token": token,
             "Content-Type": "text/plain; charset=utf-8",
         },
         method="POST",
@@ -376,7 +388,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _authorized(self):
         """토큰 확인. URL 쿼리(?token=)는 보지 않는다. 비교는 hmac.compare_digest."""
         got = self._token_from_headers()
-        return bool(TOKEN) and bool(got) and hmac.compare_digest(got.encode(), TOKEN.encode())
+        if not got:
+            return False
+        if TOKEN and hmac.compare_digest(got.encode(), TOKEN.encode()):
+            return True
+        return PAIRS.find_by_token(got) is not None
 
     def _query_has_token(self):
         q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
@@ -483,7 +499,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._reply(200, {
                 "ok": True,
                 "watch": watch_enabled(),
-                "phone": f"{PHONE_HOST}:{PHONE_PORT}",
+                "phone": f"{pairing.phone_target(PAIRS, PHONE_HOST)[0]}:{PHONE_PORT}",
                 "phone_reachable": _phone_ok,
             })
         else:
@@ -534,8 +550,41 @@ class Handler(http.server.BaseHTTPRequestHandler):
         notify(f"{os.path.basename(dest)}", f"{mb:.1f}MB 받음")
         self._reply(200, {"ok": True, "saved": os.path.basename(dest), "bytes": written})
 
+    def _pair(self):
+        """폰 페어링 확정. 토큰 없이 받는 유일한 POST 다. 일회용 코드가 맞아야 기기 토큰이 살아난다."""
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        if n > 4096:
+            self._reply(413, {"ok": False, "error": "too large"})
+            return
+        try:
+            body = json.loads(self.rfile.read(n).decode("utf-8")) if n else {}
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self._reply(400, {"ok": False, "error": "bad json"})
+            return
+        if not isinstance(body, dict):
+            self._reply(400, {"ok": False, "error": "bad json"})
+            return
+        given = self.headers.get("X-ClipBridge-Token") or None
+        status, dev = PAIRS.confirm(str(body.get("code", "")), given,
+                                    name=str(body.get("name", ""))[:64],
+                                    client_host=self.client_address[0])
+        if status != "ok":
+            log(f"{self.client_address[0]} 페어링 거절({status})")
+            self._reply(403, {"ok": False, "error": status})
+            return
+        log(f"{self.client_address[0]} 페어링 완료 — {dev['name']} ({dev['id']})")
+        notify("ClipBridge 페어링", f"{dev['name']} 연결됨")
+        out = {"ok": True, "device_id": dev["id"]}
+        if given is None:
+            # 코드만 직접 입력한 경우: 토큰을 여기서 건넨다(tailnet 은 WireGuard 로 암호화돼 있다)
+            out["token"] = dev["token"]
+        self._reply(200, out)
+
     def do_POST(self):
         global _suppress
+        if self._route() == "/pair":
+            self._pair()
+            return
         # 인증 없이 받던 /clip·/file·/watch 도 이제 토큰을 요구한다(폰 앱·CLI 는 헤더를 붙인다).
         if not self._authorized():
             self._deny()
@@ -658,8 +707,9 @@ if __name__ == "__main__":
         print(f"⚠️ CLIPBRIDGE_TOKEN 이 {len(TOKEN)}자로 짧다 — {MIN_TOKEN_CHARS}자 이상을 권한다"
               " (cli/install.sh 가 새로 만들어 준다)", file=sys.stderr)
     _warn_loose_config_mode()
-    if not PHONE_HOST:
-        print("⚠️ CLIPBRIDGE_PHONE_HOST 가 비어 있다 — 맥→폰 방향은 동작하지 않는다", file=sys.stderr)
+    if not PHONE_HOST and not PAIRS.latest():
+        print("⚠️ CLIPBRIDGE_PHONE_HOST 가 비어 있고 페어링한 폰도 없다 — 맥→폰 방향은 동작하지 않는다"
+              " (clipbridge-pair 로 페어링할 것)", file=sys.stderr)
     os.makedirs(STATE_DIR, exist_ok=True)
     ip = tailscale_ip()
     if not ip:
@@ -673,7 +723,7 @@ if __name__ == "__main__":
     if os.path.exists(CLIPWATCH):
         threading.Thread(target=clipboard_watcher, daemon=True).start()
         log(f"맥→폰 자동 동기화 {'켜짐' if watch_enabled() else '꺼짐'} "
-            f"→ {PHONE_HOST}:{PHONE_PORT}")
+            f"→ {pairing.phone_target(PAIRS, PHONE_HOST)[0] or '(폰 주소 없음)'}:{PHONE_PORT}")
     else:
         log("⚠️ clipwatch 가 없다(server/clipwatch) — 맥→폰 자동 동기화 꺼짐."
             " 빌드: swiftc -O -o server/clipwatch server/clipwatch.swift")

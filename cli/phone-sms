@@ -18,7 +18,7 @@ die() { printf '%s\n' "$1" >&2; exit 1; }
 # 포맷터를 별도 파일로 둔 이유: `python3 - <<EOF` 로 쓰면 heredoc 이 stdin 을 차지해
 # 파이프로 들어온 JSON 을 읽지 못한다(조용히 "응답을 읽지 못했다"가 된다).
 show() { python3 "$FMT"; }
-get()  { curl -s -m 10 -H "X-ClipBridge-Token: $TOKEN" "http://$PHONE:8788/sms?$1"; }
+get()  { curl -s -m 10 -H "X-ClipBridge-Token: $PHONE_TOKEN" "http://$PHONE:8788/sms?$1"; }
 enc()  { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$1"; }
 
 cb_need phone token
@@ -38,7 +38,7 @@ case "$cmd" in
     YES=0; [ "${1-}" = "-y" ] && { YES=1; shift; }
     [ $# -ge 2 ] || die "사용법: phone-sms send [-y] <번호> <내용>"
     to="$1"; shift; text="$*"
-    h=$(curl -s -m 5 -H "X-ClipBridge-Token: $TOKEN" "http://$PHONE:8788/health") || die "폰에 못 닿는다"
+    h=$(curl -s -m 5 -H "X-ClipBridge-Token: $PHONE_TOKEN" "http://$PHONE:8788/health") || die "폰에 못 닿는다"
     case "$h" in *'"canSendSms":true'*) ;; *) die "폰에 SEND_SMS 권한이 없다" ;; esac
     if [ "$YES" -eq 0 ]; then
       # 문자는 회수가 안 된다 — 기본은 반드시 묻는다
@@ -48,7 +48,7 @@ case "$cmd" in
     fi
     resp=$(python3 -c 'import json,sys;print(json.dumps({"to":sys.argv[1],"text":sys.argv[2]}))' "$to" "$text" \
       | curl -s -m 15 -X POST "http://$PHONE:8788/sms" \
-          -H "X-ClipBridge-Token: $TOKEN" -H "Content-Type: application/json" --data-binary @-)
+          -H "X-ClipBridge-Token: $PHONE_TOKEN" -H "Content-Type: application/json" --data-binary @-)
     case "$resp" in
       *'"ok":true'*) echo "✅ 보냈다 → $to" ;;
       *) die "실패: $resp" ;;
