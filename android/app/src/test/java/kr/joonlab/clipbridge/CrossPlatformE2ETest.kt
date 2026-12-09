@@ -1,7 +1,9 @@
 package kr.joonlab.clipbridge
 
+import kr.joonlab.clipbridge.wire.FileTransfer
 import kr.joonlab.clipbridge.wire.MacApi
 import kr.joonlab.clipbridge.wire.MacClient
+import kr.joonlab.clipbridge.wire.UrlPick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -19,7 +21,12 @@ import java.io.File
  *   CLIPBRIDGE_E2E_PAIR_URI  clipbridge-pair 가 QR 로 보여 줄 URI(주소는 예시 값, 연결은 BASE 로)
  *   CLIPBRIDGE_E2E_MAC_TEXT  시작할 때 맥 클립보드에 들어 있는 글
  *   CLIPBRIDGE_E2E_TEXT      폰에서 맥으로 보낼 글
- *   CLIPBRIDGE_E2E_FILE      폰에서 맥으로 보낼 파일 경로
+ *   CLIPBRIDGE_E2E_FILE      폰에서 맥으로 보낼 파일 경로(예전 POST /file 과 이어받기 PUT 둘 다)
+ *   CLIPBRIDGE_E2E_UP_NAME   이어받기로 보낼 때 쓸 이름(맥에 이 이름으로 저장돼야 한다)
+ *   CLIPBRIDGE_E2E_DOWN_ID   맥이 내보낸(transfer.py offer) 파일의 id, CLIPBRIDGE_E2E_DOWN_SIZE 그 크기
+ *   CLIPBRIDGE_E2E_DOWN_PART 폰 쪽 .part 경로(받은 뒤 스크립트가 원본과 cmp)
+ *   CLIPBRIDGE_E2E_PNG       폰 클립보드 이미지로 보낼 PNG 파일
+ *   CLIPBRIDGE_E2E_OPEN_URL  «맥에서 열기»로 보낼 글(주소가 섞인 글)
  *
  * 맥 쪽 결과(클립보드 파일·받은 파일 바이트·알림 기록)는 스크립트가 직접 확인한다.
  * 폰 앱과 같은 코드(MacApi·MacClient·PairUri)를 쓴다.
@@ -72,6 +79,49 @@ class CrossPlatformE2ETest {
         val saved = MacApi.parseFileReply(fr.body)
         assertTrue(saved.ok); assertEquals(f.name, saved.saved); assertEquals(f.length(), saved.bytes)
 
+        // 5-1) 이어받기 업로드: 512KB 조각으로 1MB 만 보내고 멈춘다(망이 끊긴 것과 같은 상태)
+        val upName = env("CLIPBRIDGE_E2E_UP_NAME")!!
+        val (fid, fsize) = f.inputStream().use { FileTransfer.sha256Hex(it) }
+        val opener = { at: Long -> FileTransfer.skipFully(f.inputStream(), at) }
+        val first = FileTransfer.upload(mac, deviceToken, fid, upName, fsize, opener,
+            chunkBytes = 512 * 1024, stopAfterBytes = 1024 * 1024)
+        assertFalse(first.done); assertEquals(1024L * 1024, first.offset); assertEquals(0L, first.resumedFrom)
+        val head = mac.send(MacApi.filesHead(deviceToken, fid))
+        assertEquals(200, head.status); assertEquals(1024L * 1024, MacApi.uploadOffset(head))
+        // 다시 보내면 맥이 가진 자리부터
+        val second = FileTransfer.upload(mac, deviceToken, fid, upName, fsize, opener, chunkBytes = 512 * 1024)
+        assertTrue(second.done); assertEquals(1024L * 1024, second.resumedFrom); assertEquals(upName, second.saved)
+        // 응답을 못 받았다고 치고 한 번 더: 맥은 다시 저장하지 않고 앞서 저장한 이름을 준다
+        val third = FileTransfer.upload(mac, deviceToken, fid, "다른 이름.bin", fsize, opener)
+        assertTrue(third.done); assertEquals(upName, third.saved); assertEquals(fsize, third.resumedFrom)
+
+        // 5-2) 이어받기 다운로드(맥 → 폰): 700000 바이트만 받고 멈춘 뒤, Range 로 나머지
+        val downId = env("CLIPBRIDGE_E2E_DOWN_ID")!!
+        val downSize = env("CLIPBRIDGE_E2E_DOWN_SIZE")!!.toLong()
+        val part = File(env("CLIPBRIDGE_E2E_DOWN_PART")!!)
+        val d1 = FileTransfer.download(mac, deviceToken, downId, downSize, part, stopAfterBytes = 700_000)
+        assertFalse(d1.done); assertEquals(700_000L, d1.have); assertEquals(700_000L, part.length())
+        val d2 = FileTransfer.download(mac, deviceToken, downId, downSize, part)
+        assertTrue(d2.done); assertEquals(700_000L, d2.resumedFrom); assertEquals(downSize, part.length())
+        // 틀린 토큰이면 내주지 않는다
+        val denied = mac.receive(MacApi.filesGet("z".repeat(43), downId, 0)) { _, _ -> Unit }
+        assertEquals(403, (denied as MacClient.Received.Failure).response.status)
+
+        // 5-3) 클립보드 이미지(폰 → 맥)
+        val png = File(env("CLIPBRIDGE_E2E_PNG")!!).readBytes()
+        assertTrue(MacApi.isPng(png))
+        val ir = mac.send(MacApi.clipImagePost(deviceToken, png))
+        assertEquals(ir.body, 200, ir.status)
+        assertEquals(png.size.toLong(), MacApi.parseClipImage(ir.body).bytes)
+
+        // 5-4) 맥에서 열기: 공유 글에서 주소를 골라 보낸다. http·https 가 아니면 맥이 400
+        val url = UrlPick.pick(env("CLIPBRIDGE_E2E_OPEN_URL"))!!
+        val op = mac.send(MacApi.openPost(deviceToken, url))
+        assertEquals(op.body, 200, op.status)
+        assertTrue(MacApi.parseOpen(op.body).opened)
+        val bad = mac.send(MacApi.openPost(deviceToken, "file:///etc/hosts"))
+        assertEquals(400, bad.status); assertEquals("only http/https", MacApi.parseOpen(bad.body).error)
+
         // 6) 알림
         val n = MacApi.Notice("com.example.e2e", "E2E 앱", "E2E 제목", "E2E 본문", "msg", 1765000000000L, "e2e-key",
             listOf(MacApi.NoticeAction(1, "읽음")), reply = true)
@@ -90,10 +140,10 @@ class CrossPlatformE2ETest {
         assertTrue(MacApi.parseWatch(w.body).on)
 
         // 8) 틀린 토큰은 403
-        val bad = mac.send(MacApi.clipPost("z".repeat(43), "막혀야 함"))
-        assertEquals(403, bad.status)
-        assertEquals("forbidden", MacApi.parseError(bad.body))
-        assertFalse(MacApi.parseClipReply(bad.body).ok)
+        val forbidden = mac.send(MacApi.clipPost("z".repeat(43), "막혀야 함"))
+        assertEquals(403, forbidden.status)
+        assertEquals("forbidden", MacApi.parseError(forbidden.body))
+        assertFalse(MacApi.parseClipReply(forbidden.body).ok)
 
         println("E2E-JVM-OK")
     }
