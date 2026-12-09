@@ -4,9 +4,8 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
+import kr.joonlab.clipbridge.wire.MacApi
+import kr.joonlab.clipbridge.wire.MacClient
 import kotlin.concurrent.thread
 
 /**
@@ -56,35 +55,24 @@ class NotifyMirror : NotificationListenerService() {
                     packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
             } catch (ex: Exception) { sbn.packageName }
 
-            val json = JSONObject().apply {
-                put("pkg", sbn.packageName)
-                put("app", appName)
-                put("title", title)
-                put("text", text)
-                put("category", n.category ?: "")
-                put("when", n.`when`)
-                put("key", sbn.key)
-            }
-            post(json.toString())
+            post(MacApi.Notice(
+                pkg = sbn.packageName,
+                app = appName,
+                title = title,
+                text = text,
+                category = n.category ?: "",
+                `when` = n.`when`,
+                key = sbn.key,
+            ))
         } catch (ex: Exception) {
             Log.w(TAG, "알림 처리 실패: ${ex.message}")
         }
     }
 
-    private fun post(body: String) {
+    private fun post(notice: MacApi.Notice) {
         thread {
             try {
-                val c = (URL("${Config.MAC_BASE}/notify").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    doOutput = true
-                    connectTimeout = 4000
-                    readTimeout = 4000
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    setRequestProperty(Config.TOKEN_HEADER, Config.TOKEN)
-                }
-                c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                c.responseCode
-                c.disconnect()
+                MacClient(Config.MAC_BASE).send(MacApi.notifyPost(Config.TOKEN, notice), 4000, 4000)
             } catch (e: Exception) {
                 // 맥이 꺼져 있는 게 정상 상태일 수 있다 — 조용히 넘어간다
                 Log.d(TAG, "알림 전달 실패(무시): ${e.javaClass.simpleName}")

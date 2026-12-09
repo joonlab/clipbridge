@@ -10,7 +10,7 @@ class NotPairedException : IllegalStateException("not paired")
  * 앱 프로세스가 뜰 때 ClipBridgeApp 이 load() 를 부른다.
  */
 object Config {
-    const val TOKEN_HEADER = "X-ClipBridge-Token"
+    const val TOKEN_HEADER = kr.joonlab.clipbridge.wire.MacApi.TOKEN_HEADER
 
     @Volatile private var pair: PairStore.Paired? = null
 

@@ -18,9 +18,8 @@ import kr.joonlab.clipbridge.NotifyMirror
 import kr.joonlab.clipbridge.OpenLink
 import kr.joonlab.clipbridge.SmsReader
 import kr.joonlab.clipbridge.SmsSender
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
+import kr.joonlab.clipbridge.wire.MacApi
+import kr.joonlab.clipbridge.wire.MacClient
 
 /**
  * 홈 화면 상태. 기능 로직은 그대로 두고(서비스·권한 확인 함수) 화면에 필요한 값만 읽어 모은다.
@@ -72,18 +71,12 @@ class HomeModel(ctx: Context) {
         val r = withContext(Dispatchers.IO) {
             val t0 = System.currentTimeMillis()
             try {
-                val c = (URL("$MAC_BASE/health").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 5000; readTimeout = 5000
-                    // 맥 이름(host)은 토큰이 맞을 때만 온다
-                    setRequestProperty(kr.joonlab.clipbridge.Config.TOKEN_HEADER, kr.joonlab.clipbridge.Config.TOKEN)
-                }
-                val code = c.responseCode
-                val body = if (code == 200) c.inputStream.bufferedReader().use { it.readText() } else ""
-                c.disconnect()
-                if (code == 200) {
-                    val host = try { JSONObject(body).optString("host") } catch (_: Exception) { "" }
+                // 맥 이름(host)은 토큰이 맞을 때만 온다
+                val r = MacClient(MAC_BASE).send(MacApi.health(kr.joonlab.clipbridge.Config.TOKEN), 5000, 5000)
+                if (r.status == 200) {
+                    val host = MacApi.parseHealth(r.body).host ?: ""
                     Mac.Online(host.removeSuffix(".local"), System.currentTimeMillis() - t0, System.currentTimeMillis())
-                } else Mac.Offline("HTTP $code")
+                } else Mac.Offline("HTTP ${r.status}")
             } catch (e: Exception) {
                 Mac.Offline(e.javaClass.simpleName + (e.message?.let { " — $it" } ?: ""))
             }
@@ -95,13 +88,8 @@ class HomeModel(ctx: Context) {
             prefs.edit().putString("macHost", macHost).putLong("macLastOk", r.at).apply()
             watch = withContext(Dispatchers.IO) {
                 try {
-                    val c = (URL("$MAC_BASE/watch").openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 3000; readTimeout = 3000
-                        setRequestProperty(kr.joonlab.clipbridge.Config.TOKEN_HEADER, kr.joonlab.clipbridge.Config.TOKEN)
-                    }
-                    val j = if (c.responseCode == 200) JSONObject(c.inputStream.bufferedReader().use { it.readText() }) else null
-                    c.disconnect()
-                    j?.let { Watch(it.optBoolean("watch", true), it.optBoolean("phone_reachable", true)) }
+                    val r = MacClient(MAC_BASE).send(MacApi.watch(kr.joonlab.clipbridge.Config.TOKEN), 3000, 3000)
+                    if (r.status == 200) MacApi.parseWatch(r.body).let { Watch(it.on, it.phoneReachable ?: true) } else null
                 } catch (_: Exception) { null }
             }
         } else watch = null

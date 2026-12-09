@@ -17,6 +17,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import kr.joonlab.clipbridge.wire.PhoneApi
 import java.io.BufferedInputStream
 import java.io.OutputStream
 import java.net.InetAddress
@@ -218,34 +219,27 @@ class ClipServerService : Service() {
                             reply(out, 200, """{"ok":true}""")
                             return@use
                         }
-                        reply(out, 200,
-                            """{"ok":true,"device":"${Build.MODEL}","bound":"$boundTo",""" +
-                            """"canOpenDirectly":${OpenLink.canLaunchDirectly(applicationContext)},""" +
-                            """"canSendSms":${SmsSender.canSend(applicationContext)},""" +
-                            """"canReadSms":${SmsReader.canRead(applicationContext)}}""")
+                        reply(out, 200, PhoneApi.health(
+                            device = Build.MODEL ?: "",
+                            bound = boundTo,
+                            canOpenDirectly = OpenLink.canLaunchDirectly(applicationContext),
+                            canSendSms = SmsSender.canSend(applicationContext),
+                            canReadSms = SmsReader.canRead(applicationContext)))
                         return@use
                     }
                     if (!authorized) {
                         Log.w(TAG, "토큰 불일치 — ${s.inetAddress?.hostAddress}")
-                        reply(out, 403, """{"ok":false,"error":"forbidden"}""")
+                        reply(out, 403, PhoneApi.error("forbidden"))
                         return@use
                     }
                     if (method == "GET" && path.startsWith("/sms")) {
-                        val qs = path.substringAfter('?', "")
-                        val params = qs.split("&").mapNotNull {
-                            val i = it.indexOf('='); if (i <= 0) null else
-                                it.substring(0, i) to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
-                        }.toMap()
-                        val rows = SmsReader.query(
-                            applicationContext,
-                            params["limit"]?.toIntOrNull()?.coerceIn(1, 500) ?: 30,
-                            params["q"], params["with"])
-                        reply(out, 200,
-                            """{"ok":true,"canRead":${SmsReader.canRead(applicationContext)},"messages":$rows}""")
+                        val sq = PhoneApi.parseSmsQuery(path)
+                        val rows = SmsReader.query(applicationContext, sq.limit, sq.q, sq.with)
+                        reply(out, 200, PhoneApi.smsList(SmsReader.canRead(applicationContext), rows))
                         return@use
                     }
                     if (method != "POST") {
-                        reply(out, 404, """{"ok":false,"error":"not found"}""")
+                        reply(out, 404, PhoneApi.error("not found"))
                         return@use
                     }
 
@@ -255,13 +249,10 @@ class ClipServerService : Service() {
                         // 파일은 통째로 메모리에 올리지 않는다 — 소켓에서 바로 흘려 쓴다
                         "/file" -> {
                             if (len <= 0 || len > MAX_FILE_BYTES) {
-                                reply(out, 413, """{"ok":false,"error":"bad length"}""")
+                                reply(out, 413, PhoneApi.error("bad length"))
                                 return@use
                             }
-                            val raw = headers["x-filename"] ?: "mac-file"
-                            val name = try {
-                                java.net.URLDecoder.decode(raw, "UTF-8")
-                            } catch (e: Exception) { raw }
+                            val name = PhoneApi.decodeFileName(headers["x-filename"])
                             val mime = headers["x-mime"] ?: "application/octet-stream"
                             val (ok, msg) = PhoneInbox.save(
                                 applicationContext, name, mime, input, len)
@@ -269,13 +260,12 @@ class ClipServerService : Service() {
                                 lastReceived = "📎 $msg"
                                 notifyState()
                             }
-                            reply(out, if (ok) 200 else 500,
-                                """{"ok":$ok,"saved":"${msg.replace("\"", "")}"}""")
+                            reply(out, if (ok) 200 else 500, PhoneApi.fileReply(ok, msg))
                         }
 
                         "/open", "/clip" -> {
                             if (len <= 0 || len > MAX_BYTES) {
-                                reply(out, 413, """{"ok":false,"error":"bad length"}""")
+                                reply(out, 413, PhoneApi.error("bad length"))
                                 return@use
                             }
                             val buf = ByteArray(len.toInt())
@@ -291,22 +281,20 @@ class ClipServerService : Service() {
                                 val (direct, msg) = OpenLink.open(applicationContext, text)
                                 lastReceived = "🔗 ${text.take(34)}"
                                 notifyState()
-                                reply(out, 200,
-                                    """{"ok":true,"opened":$direct,"note":"$msg"}""")
+                                reply(out, 200, PhoneApi.openReply(direct, msg))
                             } else {
                                 val ok = ClipReceiver.setClipboard(applicationContext, text)
                                 if (ok) {
                                     lastReceived = text.take(40).replace("\n", "⏎")
                                     notifyState()
                                 }
-                                reply(out, if (ok) 200 else 500,
-                                    """{"ok":$ok,"chars":${text.length}}""")
+                                reply(out, if (ok) 200 else 500, PhoneApi.clipReply(ok, text.length))
                             }
                         }
 
                         "/sms" -> {
                             if (len <= 0 || len > MAX_BYTES) {
-                                reply(out, 413, """{"ok":false,"error":"bad length"}""")
+                                reply(out, 413, PhoneApi.error("bad length"))
                                 return@use
                             }
                             val buf = ByteArray(len.toInt())
@@ -316,18 +304,16 @@ class ClipServerService : Service() {
                                 if (n < 0) break
                                 read += n
                             }
-                            val body = org.json.JSONObject(String(buf, 0, read, Charsets.UTF_8))
-                            val (ok, msg) = SmsSender.send(
-                                applicationContext, body.optString("to"), body.optString("text"))
+                            val sms = PhoneApi.parseSmsSend(String(buf, 0, read, Charsets.UTF_8))
+                            val (ok, msg) = SmsSender.send(applicationContext, sms.to, sms.text)
                             if (ok) {
-                                lastReceived = "✉️ ${body.optString("to")}"
+                                lastReceived = "✉️ ${sms.to}"
                                 notifyState()
                             }
-                            reply(out, if (ok) 200 else 500,
-                                """{"ok":$ok,"note":"${msg.replace("\"", "")}"}""")
+                            reply(out, if (ok) 200 else 500, PhoneApi.smsSendReply(ok, msg))
                         }
 
-                        else -> reply(out, 404, """{"ok":false,"error":"not found"}""")
+                        else -> reply(out, 404, PhoneApi.error("not found"))
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "요청 처리 실패: ${e.message}")

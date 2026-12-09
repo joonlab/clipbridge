@@ -3,9 +3,8 @@ package kr.joonlab.clipbridge
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
+import kr.joonlab.clipbridge.wire.MacApi
+import kr.joonlab.clipbridge.wire.MacClient
 
 /**
  * 공유받은 파일을 맥(clipd)으로 올린다.
@@ -68,26 +67,14 @@ object FileSender {
     /** 성공하면 null, 실패하면 사람이 읽을 에러 문구를 돌려준다. */
     fun send(cr: ContentResolver, uri: Uri): String? = try {
         val m = meta(cr, uri)
-        val conn = (URL("${Config.MAC_BASE}/file").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            doOutput = true
-            connectTimeout = 10_000
-            readTimeout = 300_000          // 대용량도 버티게 넉넉히
-            setRequestProperty("Content-Type", "application/octet-stream")
-            setRequestProperty("X-Filename", URLEncoder.encode(m.name, "UTF-8"))
-            setRequestProperty(Config.TOKEN_HEADER, Config.TOKEN)
-            if (m.size >= 0) setFixedLengthStreamingMode(m.size)
-            else setChunkedStreamingMode(0)
-        }
-
-        cr.openInputStream(uri).use { input ->
+        val base = Config.MAC_BASE
+        val r = cr.openInputStream(uri).use { input ->
             if (input == null) throw IllegalStateException("스트림 열기 실패")
-            conn.outputStream.use { out -> input.copyTo(out, 64 * 1024) }
+            // 읽기 상한 300초: 대용량도 버티게 넉넉히
+            MacClient(base).sendStream("POST", "/file", MacApi.fileHeaders(Config.TOKEN, m.name),
+                input, m.size, connectMs = 10_000, readMs = 300_000)
         }
-
-        val code = conn.responseCode
-        conn.disconnect()
-        if (code == 200) null else "HTTP $code"
+        if (r.status == 200) null else "HTTP ${r.status}"
     } catch (e: Exception) {
         "${e.javaClass.simpleName}"
     }

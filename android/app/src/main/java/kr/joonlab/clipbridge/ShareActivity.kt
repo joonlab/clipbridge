@@ -11,9 +11,8 @@ import kr.joonlab.clipbridge.ui.JlTheme
 import kr.joonlab.clipbridge.ui.SendSheet
 import kr.joonlab.clipbridge.ui.SendState
 import kr.joonlab.clipbridge.ui.Words
-import java.io.OutputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import kr.joonlab.clipbridge.wire.MacApi
+import kr.joonlab.clipbridge.wire.MacClient
 import kotlin.concurrent.thread
 
 /**
@@ -187,20 +186,8 @@ class ShareActivity : ComponentActivity() {
 
     /** 성공하면 null, 실패하면 원문(HTTP 코드 또는 예외 이름). 요청 자체는 이전과 같다. */
     private fun send(text: String): String? = try {
-        val conn = (URL("${Config.MAC_BASE}/clip").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            doOutput = true
-            connectTimeout = TIMEOUT_MS
-            readTimeout = TIMEOUT_MS
-            setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-            setRequestProperty(Config.TOKEN_HEADER, Config.TOKEN)
-        }
-        conn.outputStream.use { os: OutputStream -> os.write(text.toByteArray(Charsets.UTF_8)) }
-
-        val code = conn.responseCode
-        conn.disconnect()
-
-        if (code == 200) null else "HTTP $code"
+        val r = MacClient(Config.MAC_BASE).send(MacApi.clipPost(Config.TOKEN, text), TIMEOUT_MS, TIMEOUT_MS)
+        if (r.status == 200) null else "HTTP ${r.status}"
     } catch (e: Exception) {
         // 맥이 꺼져 있거나 clipd 가 안 떠 있으면 여기로 온다.
         e.javaClass.simpleName

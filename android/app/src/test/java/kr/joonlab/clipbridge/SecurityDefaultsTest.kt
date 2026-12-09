@@ -89,9 +89,15 @@ class SecurityDefaultsTest {
     }
 
     @Test fun pairClientSendsTokenInHeader() {
+        // 요청 모양은 wire/MacApi.pairPost 가 만든다(protocol/fixtures/mac.pair.*.json 과 맞춘다)
         val c = code("PairClient.kt")
-        assertTrue(c.contains("setRequestProperty(Config.TOKEN_HEADER"))
-        assertFalse("페어링 요청 주소에 쿼리가 붙는다", Regex("""/pair\?""").containsMatchIn(c))
+        assertTrue("PairClient 가 MacApi.pairPost 로 요청을 만들지 않는다", c.contains("MacApi.pairPost(info.token"))
+        val api = code("wire/MacApi.kt")
+        val pair = api.substringAfter("fun pairPost(").substringBefore("private fun get(")
+        assertTrue("페어링 토큰을 헤더에 싣지 않는다", pair.contains("h[TOKEN_HEADER] = token"))
+        for ((name, src) in listOf("PairClient.kt" to c, "wire/MacApi.kt" to api)) {
+            assertFalse("$name: 페어링 요청 주소에 쿼리가 붙는다", Regex("""/pair\?""").containsMatchIn(src))
+        }
     }
 
     // ── /health ──────────────────────────────────────────────────────────
