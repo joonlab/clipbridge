@@ -3,10 +3,11 @@
 맥과 갤럭시 폴드8 사이에서 클립보드·파일·링크·알림·문자를 주고받는 폰 앱 + 맥 서버 + CLI 모음입니다.
 
 > **English** — ClipBridge is a small Android app, a macOS server (`clipd`) and a set of shell tools that recreate iPhone-style Mac continuity for a Galaxy Z Fold8 over Tailscale.
-> Mac → phone clipboard sync is fully automatic; phone → Mac takes two taps (Android blocks background clipboard reads, not writes). Files, links, notification mirroring and read-only SMS search are included.
+> Mac → phone clipboard sync (text and images) is fully automatic; phone → Mac takes two taps (Android blocks background clipboard reads, not writes). The phone pairs with the Mac by scanning a QR code, which creates a per-device token.
+> Also included: resumable file transfer with SHA-256 check, "open on Mac" from the share sheet, notification mirroring with reply/actions/dismiss sync, phone battery, media control, find-my-phone ring, photo browsing, answering/declining calls, and read-only SMS search.
 > It also ships wrappers for scrcpy mirroring, using the phone as a second display or webcam, a One UI home-screen folder tool, and a Claude Code skill (`skills/foldphone`).
 
-동작 확인: Galaxy Z Fold8 (Android 17) · macOS 26
+동작 확인: Galaxy Z Fold8 (Android 17) · macOS 26. 2026년 12월에 넣은 기능(페어링, 알림 답장, 이어받기, 이미지, 맥에서 열기, 배터리, 미디어, 벨, 사진, 통화)은 빌드와 자동 테스트까지만 확인했습니다. 폰에서 확인할 항목은 [docs/VERIFY.md](docs/VERIFY.md) 에 있습니다.
 
 ## 왜 만들었나
 
@@ -45,6 +46,7 @@
 
 | 하고 싶은 것 | 방법 | 비고 |
 |---|---|---|
+| 맥과 폰 연결 | 맥에서 `clipbridge-pair` → 폰 앱 «맥과 페어링»에서 QR 읽기(또는 맥 주소와 8자리 코드 입력) | 이 폰만 쓰는 토큰이 생깁니다. 아래 «설치와 설정» 5번 |
 | 맥 → 폰 텍스트 | **자동.** 맥에서 복사하면 1~2초 안에 폰 클립보드에 들어갑니다. 수동은 `clip2phone [텍스트]` | 비밀번호 관리자가 붙이는 concealed 표시가 있으면 보내지 않습니다 |
 | 폰 → 맥 텍스트 | 복사 → 빠른 설정 쓸어내리기 → 「맥으로 복사」 타일. 또는 공유 시트 「맥으로 보내기」 | 두 번 누르기가 필요합니다(아래 「알려진 한계」) |
 | 폰 → 맥 파일 | 공유 시트 「맥으로 보내기」(사진·동영상·문서, 여러 개 한 번에) | 맥의 `CLIPBRIDGE_INBOX` 폴더로 들어갑니다. 끊기면 다시 공유할 때 받은 자리부터 이어 보내고, SHA-256 이 맞을 때만 파일로 둡니다 |
@@ -90,20 +92,22 @@ flowchart LR
   KIT -. "adb (무선)" .- Phone
 ```
 
-- 맥과 폰은 **Tailscale** 로만 이야기합니다. `clipd` 와 폰 수신 서버는 둘 다 Tailscale 주소(100.64/10)에만 바인딩합니다.
+- `clipd`(맥 8787)와 폰 수신 서버(8788)는 둘 다 Tailscale 대역(100.64.0.0/10)의 IPv4 주소 하나에만 바인딩합니다. 그런 주소가 없으면 `clipd` 는 시작하지 않고(launchd 가 10초 뒤 다시 띄움), 폰 서버는 주소가 생길 때까지 열지 않고 기다립니다. 0.0.0.0 으로 여는 폴백은 없습니다. 시험용 `CLIPBRIDGE_TEST_LISTEN` 은 가짜 백엔드(`CLIPBRIDGE_FAKE_MAC=1`)와 127.0.0.1 에서만 받습니다.
+- 이 두 서버 말고 Tailscale 밖에도 열리는 것이 있습니다. 무선 adb(`lib-device.sh` 가 여는 tcpip 5555)와 `screen2` 의 Deskreen(3131)입니다. 아래 «보안 모델»의 알려진 한계에 적었습니다.
 - 폰은 **페어링**으로 맥과 연결합니다. 맥에서 `clipbridge-pair` 가 띄운 QR 을 폰 앱으로 읽으면(또는 맥 주소와 8자리 코드를 입력하면) 이 폰만 쓰는 토큰이 생깁니다. APK 에는 주소도 토큰도 들어 있지 않습니다.
-- 두 서버 모두 `X-ClipBridge-Token` 헤더를 확인합니다. `GET /health` 만 토큰 없이 부를 수 있고, 이때는 `{"ok":true}` 만 돌려줍니다. 기기 모델·맥 이름·권한 상태 같은 상세는 토큰이 맞을 때만 줍니다.
+- 두 서버 모두 `X-ClipBridge-Token` 헤더를 확인합니다. 토큰 없이 부를 수 있는 것은 `GET /health`(이때는 `{"ok":true}` 만)와 맥의 `POST /pair`(일회용 코드로 확정)뿐입니다. 맥의 APK 받기 페이지(`/`, `/apk/*`)는 브라우저가 헤더를 못 붙이므로 Basic 인증 창으로 토큰을 받습니다.
 - 폰 쪽을 adb 가 아니라 앱(포그라운드 서비스 + WifiLock)으로 둔 이유: adb 는 폰이 절전에 들어가면 자주 끊깁니다. 앱 방식은 화면이 꺼진 Doze 상태에서 15분 연속 전송에 성공했습니다.
 
 ```
 android/      폰 앱 (Kotlin + Jetpack Compose, minSdk 30 · compileSdk 36)
-server/       clipd.py · clipwatch.swift · install-launchd.sh
+server/       clipd.py(맥 서버) · pairing.py(페어링·기기 토큰) · transfer.py(이어받기 파일) · macnotify.py(alerter 알림)
+              clipwatch.swift(맥 클립보드 감시) · install-launchd.sh · tests/(파이썬 테스트)
 cli/          명령들 + clipbridge-env.sh(공통 설정) · lib-device.sh(무선 adb 연결) · install.sh
 extras/       swiftbar — 메뉴바 플러그인(폰 배터리·벨·미디어). 자동으로 설치하지 않는다
 protocol/     PROTOCOL.md(엔드포인트·헤더·JSON 형식) · fixtures/(요청·응답 표본, 맥·폰 테스트가 같이 읽음)
 scripts/      e2e.sh — 시험용 clipd 와 폰 앱 코드(JVM)로 주고받는 E2E
 skills/       foldphone — Claude Code 스킬
-docs/         목업 HTML(docs/mockups) · 이미지(docs/images)
+docs/         VERIFY.md(실기 확인 목록) · 목업 HTML(docs/mockups) · 이미지(docs/images)
 ```
 
 ## 준비물
@@ -131,12 +135,15 @@ cli/install.sh       # 설정 파일이 없으면 만들고, 비어 있는 토�
 **2. 맥 서버**
 
 ```bash
-swiftc -O -o server/clipwatch server/clipwatch.swift   # 맥 → 폰 자동 동기화용 감시자
+swiftc -O -o server/clipwatch server/clipwatch.swift   # 맥 → 폰 자동 동기화용 감시자(텍스트·이미지)
 server/install-launchd.sh                              # 로그인할 때 clipd 가 뜨도록 등록
 cli/install.sh                                         # 명령들을 ~/.local/bin 에 링크
+brew install vjeantet/tap/alerter                      # 선택: 맥 알림에서 폰 알림 답장·버튼·통화 받기
 ```
 
-로그·알림 통계·필터 상태는 `~/.local/state/clipbridge/` 에 쌓입니다. 저장소 안에는 아무것도 쓰지 않습니다.
+로그·알림 통계·필터 상태·배터리 마지막 값·내보낼 파일 목록(outbox)은 `~/.local/state/clipbridge/` 에 쌓입니다. 페어링한 기기 목록은 `~/.config/clipbridge/devices.json`(권한 600)입니다. 저장소 안에는 아무것도 쓰지 않습니다.
+
+예전에 빌드한 `server/clipwatch` 는 이미지 인자를 모르고 넘어갑니다. 글 동기화는 그대로 되지만 맥 → 폰 이미지는 가지 않으므로, 업데이트한 뒤에는 `swiftc` 줄을 다시 실행하고 `clipd` 를 다시 띄웁니다.
 
 **3. 폰 앱**
 
@@ -184,6 +191,38 @@ clipbridge-pair            # QR 과 8자리 코드를 보여 주고, 폰에서 �
 4. 남은 것을 정리합니다. `android/clipbridge.properties` 는 더 이상 읽지 않으므로 지워도 됩니다. 예전 APK 에 들어 있던 값이 `CLIPBRIDGE_TOKEN` 과 같았으므로, 예전 APK 파일을 다른 곳에 복사해 둔 적이 있다면 `CLIPBRIDGE_TOKEN` 을 바꾸는 편이 안전합니다(설정 파일에서 그 줄을 비우고 `cli/install.sh` 를 다시 실행하면 새 값이 들어갑니다).
 
 새 `clipd` 는 예전 앱의 요청도 받습니다(예전 앱의 토큰 = `CLIPBRIDGE_TOKEN`). 그래서 1과 3 사이에도 폰 → 맥 보내기는 계속 됩니다. 맥 → 폰은 페어링 전까지 예전처럼 `CLIPBRIDGE_TOKEN` 으로 보냅니다.
+
+폰 브라우저 즐겨찾기에 `http://<맥 주소>:8787/?token=…` 이 있으면 이제 403 이 납니다. 주소에서 `?token=` 을 빼고 열어 인증 창에 토큰을 넣습니다.
+
+**앱과 `clipd` 를 따로 올릴 때**
+
+한쪽만 새로 깔아도 기존 기능은 이어지도록 만들었습니다. 새 기능은 양쪽을 다 새로 깔아야 됩니다.
+
+| 조합 | 되는 것 | 안 되는 것 |
+|---|---|---|
+| 예전 앱 + 새 `clipd` | 클립보드·파일(`POST /file` 로 보냄)·알림(버튼 없는 알림으로 뜸) | 맥 이름 표시(맥 `/health` 를 토큰 없이 부르므로), 새 기능 전부 |
+| 새 앱 + 예전 `clipd` | 페어링 뒤 클립보드, 파일(이어받기 대신 `POST /file`) | 알림 삭제 동기화(`/notify-removed` 404, 폰은 무시), 배터리 보고, 맥에서 열기, 이미지. 통화 알림은 일반 알림에서 빠졌으므로 맥에 아예 뜨지 않습니다 |
+| 새 CLI + 예전 앱 | `clip2phone`·`link2phone`, `file2phone`(`/fetch` 404 → `POST /file`) | `phone-battery`(«보고 없음»), `phone-media`·`phone-ring`·`phone-photos`·`phone-call`(«not found») |
+
+## 명령 모음
+
+`cli/install.sh` 가 아래 명령을 `~/.local/bin` 에 링크합니다. 모두 `~/.config/clipbridge/clipbridge.env` 와 페어링 기록(`devices.json`)을 읽습니다. 각 파일 맨 위 주석에 전체 사용법이 있습니다.
+
+| 명령 | 자주 쓰는 형태 |
+|---|---|
+| `clipbridge-pair` | `clipbridge-pair`(QR·코드 띄우고 기다림) · `list` · `remove <id>` · `cancel` · `--no-wait` · `--show-uri` |
+| `clip2phone` | `clip2phone` · `clip2phone "텍스트"` · `echo x \| clip2phone -` · `on` / `off` · `status` |
+| `file2phone` | `file2phone 자료.pdf` · `file2phone *.jpg` · `file2phone - --name 이름` |
+| `link2phone` | `link2phone https://…` · `link2phone`(클립보드의 주소) |
+| `phone-notify` | `status` · `apps` · `deny <패키지>` · `allow <패키지>` · `on` / `off` · `only` · `setup` |
+| `phone-sms` | `phone-sms` · `list 50` · `read <번호>` · `search <키워드>` · `send <번호> <내용>`(매번 확인) |
+| `phone-battery` | `phone-battery` · `--short` · `--json` |
+| `phone-media` | `phone-media` · `toggle` · `play` / `pause` · `next` / `prev` · `--app <패키지>` · `--json` |
+| `phone-ring` | `phone-ring` · `-s 60` · `stop` · `status` |
+| `phone-photos` | `albums` · `list [앨범id] [--limit N] [--cursor 커서]` · `get <사진id>… [-o 폴더]` · `thumb <사진id> [-o 파일]` · `--json` |
+| `phone-call` | `phone-call <번호>`(다이얼러만 엶) · `status` · `answer` / `decline` / `hangup` · `--key <key>` · `--json` |
+| `clipbridge-deploy` | 빌드 → adb 설치 → 앱 실행 → 수신 서버 확인 |
+| `phone` · `phone-cam` · `screen2` · `phone-home` · `make-mirror-app` | 미러링·웹캠·보조 모니터·홈 화면 정리(위 «기능» 표) |
 
 ## 메뉴바에 폰 배터리(SwiftBar)
 
