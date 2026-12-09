@@ -72,10 +72,17 @@ clipbridge://pair?v=1&host=<맥 주소>&port=<포트>&code=<코드>&token=<기�
 | `GET /notify-stats` | CLI | | `{"ok":true,"stats":{…}}` | `mac.notify-stats.get` |
 | `POST /push` | CLI | 본문 = 보낼 글(없으면 맥 클립보드) | `{"ok":true,"chars":…,"error":null}`, 폰에 못 보내면 502 | `mac.push.post` |
 | `POST /pair` | 폰 앱 | 3-2 절 | 3-2 절 | `mac.pair.*` |
+| `HEAD /files/<id>` | 폰 앱 | 10절. 이어 보내기 전에 맥이 가진 바이트 수를 묻는다 | 본문 없음. `Upload-Offset: <바이트>`, 이미 다 받았으면 `X-Saved: <URL 인코딩 이름>` 도. 받은 적 없으면 404 | `mac.files.head*` |
+| `PUT /files/<id>` | 폰 앱 | 10절. `Content-Range: bytes <시작>-<끝>/<전체>`, `X-Filename`, 본문 = 그 구간 바이트 | `{"ok":true,"done":<다 받았나>,"offset":<지금 바이트>,"saved":"<이름 또는 빈 값>","sha256":"<id 또는 빈 값>"}` | `mac.files.put.*` |
+| `GET /files/<id>` | 폰 앱 | 10절. `Range: bytes=<시작>-` 이면 이어 받기 | 본문 = 파일 바이트(200, Range 면 206 과 `Content-Range`), `X-File-Sha256` | `mac.files.get.*` |
+| `POST /clip-image` | 폰 앱(타일) | `Content-Type: image/png`, 본문 = PNG(10MB 까지) | `{"ok":true,"bytes":<바이트>}` | `mac.clip-image.*` |
+| `POST /open` | 폰 앱(공유 시트 «맥에서 열기») | `Content-Type: text/plain; charset=utf-8`, 본문 = URL | `{"ok":true,"opened":true}` | `mac.open.*` |
 
 - `/notify` 의 `actions` 는 답장 칸이 없는 버튼 최대 3개이고, `index` 는 폰 `Notification.actions` 배열에서의 위치입니다. 맥은 이 값을 그대로 돌려줍니다. `reply` 는 자유 입력 답장 칸이 있는 알림인지입니다. 예전 폰 앱은 두 키를 보내지 않고, 그때 맥은 버튼 없는 알림으로 띄웁니다.
 - 같은 이름의 파일이 이미 있으면 `이름 (2).확장자` 처럼 번호를 붙여 저장하고, 그 이름을 `saved` 로 돌려줍니다.
 - 본문이 `Content-Length` 보다 짧게 오면 `500 {"ok":false,"error":"incomplete <받은>/<전체>"}` 입니다.
+- `POST /clip-image` 는 PNG 서명(`89 50 4E 47 0D 0A 1A 0A`)으로 시작하지 않으면 `415 {"ok":false,"error":"not png"}`, 길이가 0 이거나 10MB(10485760바이트)를 넘으면 본문을 읽기 전에 `413 {"ok":false,"error":"bad length"}` 입니다. 맥은 받은 이미지의 SHA-256 을 기억해 두었다가 clipwatch 가 같은 이미지를 알려 와도 폰으로 되돌려 보내지 않습니다.
+- `POST /open` 은 `http`·`https` 이고 호스트가 있으며 공백·제어 문자가 없는 4096자 이하 URL 만 엽니다(`check_open_url`). 아니면 `400 {"ok":false,"error":"<이유>"}` 이고 이유는 `only http/https`·`no host`·`bad characters`·`too long`·`empty` 중 하나입니다. 로그에는 주소 대신 호스트만 남깁니다.
 - 없는 경로는 `404 {"ok":false,"error":"not found"}` 입니다.
 
 ## 5. 폰 수신 서버 엔드포인트
@@ -90,10 +97,13 @@ clipbridge://pair?v=1&host=<맥 주소>&port=<포트>&code=<코드>&token=<기�
 | `POST /notify/reply` | `clipd`(맥 알림의 답장 칸) | JSON `{"key","text"}` | `{"ok":true}` | `phone.notify-reply.post` |
 | `POST /notify/action` | `clipd`(맥 알림의 버튼) | JSON `{"key","index"}`, index 는 `/notify` 로 받은 값 | `{"ok":true}` | `phone.notify-action.*` |
 | `POST /notify/dismiss` | `clipd`(맥 알림의 닫기) | JSON `{"key"}`. 폰에 이미 없으면 성공으로 봅니다 | `{"ok":true}` | `phone.notify-dismiss.post` |
+| `POST /clip-image` | `clipd`(clipwatch 의 이미지 이벤트) | `Content-Type: image/png`, 본문 = PNG(10MB 까지) | `{"ok":true,"bytes":<바이트>}` | `phone.clip-image.post` |
+| `POST /fetch` | `cli/file2phone` | JSON `{"id","name","size","mime"}`. 10절 | 다 받은 뒤 `{"ok":true,"saved":"…","bytes":…,"resumed_from":<이어 받기 시작한 바이트>}` | `phone.fetch.*` |
 | `GET /sms?limit=&q=&with=` | `cli/phone-sms` | `limit` 1~500(기본 30), `q` 본문 검색, `with` 상대 번호 | `{"ok":true,"canRead":…,"messages":[{"address","body","date","incoming","read"}]}` | `phone.sms.get` |
 
 - 맥 알림 명령(아래 표)이 실패하면 `{"ok":false,"error":"…"}` 입니다. `gone` 404(폰에 그 알림이 없음), `no_listener` 503(알림 접근이 꺼져 있음), `no_reply`·`bad_index`·`empty` 422(답장 칸이 없음, 누를 수 없는 버튼, 빈 답장), `bad request` 400(본문 형식이 틀림), `failed` 500.
-- `/clip`·`/open`·`/sms` 본문은 1~256KB, `/file` 은 1바이트~2GB 입니다. 벗어나면 `413 {"ok":false,"error":"bad length"}`.
+- `/clip`·`/open`·`/sms`·`/fetch` 본문은 1~256KB, `/clip-image` 는 1바이트~10MB, `/file` 은 1바이트~2GB 입니다. 벗어나면 `413 {"ok":false,"error":"bad length"}`.
+- `/clip-image` 가 PNG 가 아니면 415 `not png`. `/fetch` 본문의 id 가 hex 64자가 아니거나 크기·이름이 틀리면 400 `bad request`, 맥이 파일을 내주지 않으면(404·410·해시 불일치) 502, 맥에 연결하지 못하면 504(받은 만큼은 남아 다음 `/fetch` 가 이어 받는다), 페어링 전이면 409 `not paired`.
 - 처리에 실패하면 500 과 `{"ok":false,…}` 입니다.
 
 ## 6. 두 쪽이 다르게 세는 것
@@ -127,10 +137,12 @@ clipbridge://pair?v=1&host=<맥 주소>&port=<포트>&code=<코드>&token=<기�
 - `server`: 요청을 받는 쪽. `mac`(clipd) 또는 `phone`(폰 수신 서버).
 - `client`: 요청을 보내는 쪽. `phone-app`, `mac-cli`, `clipd` 중 하나.
 - `request.headers`: 보내는 쪽이 붙이는 헤더 전부입니다(Content-Length·Host 처럼 HTTP 라이브러리가 붙이는 것은 빼고). `{{TOKEN}}` 은 테스트가 쓰는 토큰으로 바뀝니다.
-- `request.body`: `null`(본문 없음), `{"text": "…"}`(UTF-8 글 그대로), `{"json": {…}}`(JSON, 키 순서는 보지 않음) 중 하나.
+- `request.method`: `GET`·`POST`·`HEAD`·`PUT`.
+- `request.body`: `null`(본문 없음), `{"text": "…"}`(UTF-8 글 그대로), `{"json": {…}}`(JSON, 키 순서는 보지 않음), `{"base64": "…"}`(바이너리, PNG 등) 중 하나.
+- `response` 의 본문: `json`(JSON 응답) 또는 `text`(파일 바이트를 UTF-8 글로 적은 것, `GET /files`) 중 하나. `HEAD` 는 본문이 없으므로 `"json": null` 입니다. `response.headers` 가 있으면 그 헤더가 그 값으로 와야 합니다(이름은 대소문자를 가리지 않음, 적지 않은 헤더는 보지 않음).
 - `response.json` 의 자리표시: `"<string>"` `"<bool>"` `"<int>"` `"<bool|null>"` `"<object>"` `"<list>"` 는 값 대신 형식만 봅니다. 그 밖의 값은 그대로 같아야 하고, 키 목록도 같아야 합니다.
-- `setup`(맥 테스트가 요청 전에 준비): `mac_clipboard`(가짜 클립보드 내용), `watch`(`on`/`off`), `phone: "fake"`(가짜 폰을 띄움), `pairing: {"code","token"}`(이 코드·토큰으로 대기 기록을 만듦), `alerter_output`(가짜 alerter 가 낼 JSON. `phone.notify-*` 에서 맥 알림을 `mac.notify.post.actions` 로 띄운 뒤 이 결과를 내게 한다).
-- `effect`(요청 뒤 확인): 맥 쪽은 `mac_clipboard`(`null` 이면 바뀌지 않음), `watch`, `inbox_file: {"name","text"}`, `mac_notification: {"title","body","actions","reply"}`, `phone_clip`, `device_token` 을 테스트가 확인합니다. 폰 쪽은 `phone_file_name`, `sms`, `sms_query` 를 Kotlin 테스트가 PhoneApi 로 읽은 값과 맞춥니다.
+- `setup`(맥 테스트가 요청 전에 준비): `mac_clipboard`(가짜 클립보드 내용), `watch`(`on`/`off`), `phone: "fake"`(가짜 폰을 띄움), `pairing: {"code","token"}`(이 코드·토큰으로 대기 기록을 만듦), `upload_part: {"id","text"}`(폰이 보내다 끊긴 .part), `offer: {"name","text"}`(cli/file2phone 이 내보낼 목록에 올린 파일), `alerter_output`(가짜 alerter 가 낼 JSON. `phone.notify-*` 에서 맥 알림을 `mac.notify.post.actions` 로 띄운 뒤 이 결과를 내게 한다).
+- `effect`(요청 뒤 확인): 맥 쪽은 `mac_clipboard`(`null` 이면 바뀌지 않음), `watch`, `inbox_file: {"name","text"}`, `mac_notification: {"title","body","actions","reply"}`, `phone_clip`, `device_token`, `upload_offset: {"id","offset"}`(`.part` 크기, `null` 이면 없음), `mac_clipboard_image`(base64, `null` 이면 쓰지 않음), `mac_opened`(연 URL, `null` 이면 열지 않음) 를 테스트가 확인합니다. 폰 쪽은 `phone_file_name`, `sms`, `sms_query`, `phone_fetch` 를 Kotlin 테스트가 PhoneApi 로 읽은 값과 맞춥니다.
 
 ### 누가 무엇을 검사하나
 
@@ -138,7 +150,7 @@ clipbridge://pair?v=1&host=<맥 주소>&port=<포트>&code=<코드>&token=<기�
 |---|---|---|
 | `server=mac` | 요청을 clipd 에 그대로 보내 응답·효과를 맞춘다 | `client=phone-app` 이면 MacApi 가 만든 요청이 같은지, 응답을 MacApi 가 읽는지 |
 | `server=phone`, `client=clipd` | `push_to_phone`, 그리고 가짜 alerter 결과를 읽은 clipd 가 보내는 요청이 같은지(가짜 폰으로 받음) | PhoneApi 가 요청을 읽고 같은 모양의 응답을 내는지 |
-| `server=phone`, `client=mac-cli` | CLI 가 만드는 값(파일 이름 인코딩·문자 JSON)이 같은지 | 위와 같음 |
+| `server=phone`, `client=mac-cli` | CLI 가 만드는 값(파일 이름 인코딩·문자 JSON·`transfer.py offer` 가 찍는 `/fetch` 본문)이 같은지 | 위와 같음 |
 | `pairing-uri.json` | `build_uri`·`parse_uri` | `PairUri.encode`·`parse` |
 
 두 테스트 모두 서버 코드에서 경로를 읽어, 표본이 없는 경로가 있으면 실패합니다.
@@ -168,7 +180,32 @@ android/gradlew -p android :app:testDebugUnitTest
 1. 임시 폴더에 설정·상태·받은 파일 폴더를 만들고, 맥 클립보드 시작값을 가짜 클립보드 파일에 적습니다.
 2. clipd 를 `CLIPBRIDGE_FAKE_MAC=1`, `CLIPBRIDGE_TEST_LISTEN=127.0.0.1:0` 으로 띄웁니다. clipd 는 임의 포트로 열고 `LISTENING <포트>` 를 찍습니다. 이 시험 모드는 가짜 백엔드일 때, 127.0.0.1 에만 열립니다(다른 주소면 시작을 거절).
 3. 페어링 대기 기록을 만들고 QR URI 를 JVM 테스트(`CrossPlatformE2ETest`)에 넘깁니다. URI 의 주소는 형식 검사용 예시 값이고, 실제 연결은 127.0.0.1 로 합니다.
-4. JVM 테스트가 차례로: `/health`(토큰 없음) → `POST /pair`(QR) → `/health`(기기 토큰) → `GET /clip`(맥 시작값) → `POST /clip` → `GET /clip`(방금 보낸 값) → `POST /file`(3MB 임의 바이트) → `POST /notify` → `GET /watch` → 틀린 토큰 403.
-5. 스크립트가 맥 쪽 결과를 직접 확인합니다: 가짜 클립보드 내용, 받은 파일과 원본의 바이트 비교(`cmp`), 가짜 알림 기록, 기기 목록. 끝나면 clipd 를 끄고 임시 폴더를 지웁니다.
+4. JVM 테스트가 차례로: `/health`(토큰 없음) → `POST /pair`(QR) → `/health`(기기 토큰) → `GET /clip`(맥 시작값) → `POST /clip` → `GET /clip`(방금 보낸 값) → `POST /file`(3MB 임의 바이트) → 같은 파일을 이어받기로(512KB 조각으로 1MB 만 보내고 멈춤 → `HEAD` 로 1MB 확인 → 이어 보냄 → 한 번 더 보내면 맥이 다시 저장하지 않고 앞 이름을 줌) → 맥이 내보낸 2MB 를 700000 바이트에서 멈췄다가 `Range` 로 이어 받기(틀린 토큰은 403) → `POST /clip-image` → 공유 글에서 주소를 골라 `POST /open`(`file:` 주소는 400) → `POST /notify` → `GET /watch` → 틀린 토큰 403.
+5. 스크립트가 맥 쪽 결과를 직접 확인합니다: 가짜 클립보드 내용, 받은 파일과 원본의 바이트 비교(`cmp`, 예전 방식과 이어받기 둘 다), `.part` 가 남지 않았는지, 이미 받은 파일을 두 번 저장하지 않았는지, 폰 쪽 `.part` 와 맥 원본의 `cmp`, 가짜 클립보드 PNG, 연 주소 기록, 가짜 알림 기록, 기기 목록. 끝나면 clipd 를 끄고 임시 폴더를 지웁니다.
 
-맥 → 폰 방향(clipd 가 폰 수신 서버로 보냄)은 폰 서버가 Android 서비스라 JVM 에서 띄울 수 없어 E2E 에 넣지 않았습니다. 대신 `phone.clip.post` 표본으로 두 쪽(push_to_phone 과 PhoneApi)을 따로 맞춥니다.
+맥 → 폰 방향 중 clipd 가 폰 수신 서버로 보내는 것(`/clip`·`/clip-image`·`/fetch` 요청)은 폰 서버가 Android 서비스라 JVM 에서 띄울 수 없어 E2E 에 넣지 않았습니다. 대신 `phone.clip.post`·`phone.clip-image.post`·`phone.fetch.post` 표본으로 두 쪽(clipd·CLI 와 PhoneApi)을 따로 맞춥니다. 폰이 `/fetch` 를 받은 뒤 맥에서 내려받는 부분(`FileTransfer.download`)은 E2E 가 실제 clipd 와 돌립니다.
+
+## 10. 이어받기 파일 (`/files/<id>`)
+
+파일 id 는 **파일 내용의 SHA-256(소문자 hex 64자)** 입니다. 같은 파일을 다시 보내면 같은 id 가 되므로, 보내는 쪽이 기록을 따로 남기지 않아도 받는 쪽이 가진 자리부터 이어 갑니다. 받는 쪽은 다 받은 뒤 내용을 다시 해시해 id 와 같을 때만 파일로 둡니다. 한 파일의 상한은 2GB 입니다. 구조는 Unison(MIT) 의 파일 전송을 참고했습니다(NOTICE).
+
+### 10-1. 폰 → 맥 (업로드, `wire/FileTransfer.upload` → `server/transfer.py`)
+
+1. 폰이 파일을 한 번 읽어 SHA-256 을 냅니다(이것이 id).
+2. `HEAD /files/<id>` 로 맥이 가진 바이트 수를 묻습니다. 404 면 0, 200 이면 `Upload-Offset`. `X-Saved` 가 있으면 이미 다 받아 둔 파일이라 더 보내지 않습니다. 501 이면 이어받기가 없는 예전 clipd 라서 `POST /file` 로 보냅니다.
+3. 그 자리부터 `PUT /files/<id>` 를 8MB 조각마다 보냅니다. `Content-Range: bytes <시작>-<끝>/<전체>`, `Content-Length` 는 끝-시작+1 이어야 합니다(아니면 400). 응답의 `offset` 이 다음 시작입니다.
+4. 맥은 받는 바이트를 받은 파일 폴더 안 `.clipbridge-parts/<id>.part` 에 이어 씁니다. 시작이 `.part` 크기보다 크면 `409 {"ok":false,"error":"offset mismatch","offset":<지금>}`(`Upload-Offset` 헤더도). 작으면 그 자리에서 잘라 다시 씁니다(내용이 id 로 정해져 있어 같은 바이트입니다).
+5. 다 차면 해시를 확인합니다. 다르면 `.part` 를 지우고 `422 {"ok":false,"error":"sha256 mismatch"}`, 같으면 받은 파일 폴더로 옮기고(같은 이름이 있으면 번호) `done:true` 와 저장한 이름을 돌려줍니다. 받은 기록(`received.json`, 최근 200개)은 사용자가 그 파일을 지우지 않는 한 같은 파일을 다시 저장하지 않게 합니다.
+6. 망이 끊기면 폰은 `HEAD` 로 다시 물어 이어 갑니다(세 번까지). 같은 id 를 다른 요청이 받는 중이면 `409 busy`. 하루 넘게 손대지 않은 `.part` 는 지웁니다.
+
+### 10-2. 맥 → 폰 (다운로드, `cli/file2phone` → 폰 `POST /fetch` → `GET /files/<id>`)
+
+1. `file2phone` 이 `python3 server/transfer.py offer <파일> <이름> <MIME>` 으로 내보낼 목록(상태 폴더의 `outbox/<id>.json`, 권한 600)에 올립니다. 기록에는 원래 경로·크기·mtime·해시가 들어갑니다. 출력한 JSON 한 줄(`{"id","name","size","mime"}`)이 곧 `/fetch` 본문입니다.
+2. 폰 수신 서버 `POST /fetch` 를 부릅니다. 폰은 맥 clipd 의 `GET /files/<id>` 를 앱 캐시의 `transfer-parts/<id>.part` 에 이어 쓰고(`Range: bytes=<가진 만큼>-`, 응답 206), 다 받으면 해시를 확인한 뒤 「다운로드」(MediaStore)에 넣고 응답합니다.
+3. clipd 는 outbox 에 기록이 있고 원본의 크기·mtime 이 그대로인 파일만 내줍니다. 원본이 바뀌었거나 사라졌으면 410, 기록이 없으면 404, 시작이 크기 이상이면 416, `Range` 형식이 `bytes=N-` 가 아니면 400 입니다. 기록은 하루 뒤 지우고, `file2phone` 은 끝나면 바로 지웁니다.
+4. 망이 끊겨 `/fetch` 가 실패하면(504 또는 연결 끊김) `file2phone` 이 세 번까지 다시 부르고, 폰은 `.part` 에 받은 자리부터 이어 받습니다. 예전 폰 앱(`/fetch` 가 404)이면 `POST /file` 로 보냅니다.
+
+### 10-3. 클립보드 이미지
+
+- 맥 → 폰: `clipwatch --image-dir <상태 폴더>/clip-images` 가 글이 없고 이미지만 있는 클립보드를 PNG(TIFF 는 PNG 로 변환)로 쓰고 `{"n","concealed","image":"<경로>","image_bytes"}` 를 흘립니다. 10MB 를 넘으면 `{"image_too_big":<바이트>}` 만 흘립니다. clipd 는 그 폴더 안 파일만 읽고 지운 뒤 폰 `POST /clip-image` 로 보냅니다. 폰은 앱 안 `files/clip-images/`(마지막 3장)에 두고 FileProvider 의 `content://` 주소를 클립보드에 넣습니다.
+- 폰 → 맥: 빠른 설정 타일이 클립보드 첫 항목이 이미지면 PNG 로 맞춰(다른 형식은 다시 인코딩, 크면 가로세로를 반씩 줄임) 맥 `POST /clip-image` 로 보냅니다. 맥은 `osascript` 의 `«class PNGf»` 로 맥 클립보드에 넣습니다.

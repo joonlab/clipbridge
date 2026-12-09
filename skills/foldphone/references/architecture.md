@@ -27,7 +27,11 @@
 | | 용도 |
 |---|---|
 | `POST /clip` | 텍스트 → 맥 클립보드(`pbcopy`) |
-| `POST /file` | 파일 → `$CLIPBRIDGE_INBOX` (기본 `~/ClipBridge-inbox`, 청크 스트리밍, 중복은 `(2)`) |
+| `POST /file` | 파일 → `$CLIPBRIDGE_INBOX` (기본 `~/ClipBridge-inbox`, 청크 스트리밍, 중복은 `(2)`). 예전 폰 앱용 |
+| `HEAD·PUT /files/<id>` | 이어받기 업로드. id = 내용의 SHA-256, `.clipbridge-parts/<id>.part` 에 이어 쓰고 해시가 맞으면 옮긴다(`server/transfer.py`) |
+| `GET /files/<id>` | `file2phone` 이 `outbox` 에 올린 파일을 폰이 `Range` 로 이어 받는다 |
+| `POST /clip-image` | 폰 클립보드 이미지(PNG, 10MB 까지) → 맥 클립보드(`«class PNGf»`) |
+| `POST /open` | 폰 공유 시트 «맥에서 열기» → `open <url>` (http·https 만) |
 | `POST /notify` | 폰 알림 수신 → 필터 → `alerter`(답장 칸·버튼, 결과를 폰 `/notify/*` 로 보냄). 없으면 `terminal-notifier` |
 | `POST /notify-removed` | 폰에서 지운 알림 → 맥에 떠 있는 같은 알림을 치움 |
 | `GET·POST /watch` | 맥→폰 자동 동기화 상태/토글 |
@@ -42,7 +46,9 @@
 | | 용도 |
 |---|---|
 | `POST /clip` | → 폰 클립보드 (`setPrimaryClip`) |
-| `POST /file` | → 폰 「다운로드」 (MediaStore, 권한 불필요) + 알림 |
+| `POST /file` | → 폰 「다운로드」 (MediaStore, 권한 불필요) + 알림. 예전 CLI 용 |
+| `POST /fetch` | `file2phone` 이 부른다. 폰이 맥 `GET /files/<id>` 로 이어 받아 해시 확인 뒤 「다운로드」에 넣는다 |
+| `POST /clip-image` | 맥 클립보드 이미지(PNG) → FileProvider `content://` 로 폰 클립보드 |
 | `POST /open` | 링크 열기 (BAL 막히면 고우선 알림으로 폴백) |
 | `POST /sms` · `GET /sms?limit=&q=&with=` | 문자 발송 / 읽기 |
 | `POST /notify/reply` · `/notify/action` · `/notify/dismiss` | 맥 알림에서 한 답장·버튼·닫기 → 폰 알림(RemoteInput·PendingIntent·cancelNotification) |

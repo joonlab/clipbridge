@@ -27,7 +27,8 @@ description: >-
 |---|---|
 | 텍스트를 폰으로 | **자동** (맥에서 복사하면 1~2초 안에 폰 클립보드에). 수동은 `clip2phone [텍스트]` |
 | 자동 동기화 끄기/켜기 | `clip2phone off` / `on` / `status` |
-| 파일을 폰으로 | `file2phone <파일…>` → 폰 「다운로드」 + 알림 |
+| 파일을 폰으로 | `file2phone <파일…>` → 폰 「다운로드」 + 알림. 끊기면 다시 실행해도 받은 자리부터 이어 받는다 |
+| 이미지를 폰 클립보드로 | **자동** (맥에서 이미지를 복사하면 PNG 로 폰 클립보드에, 10MB 까지) |
 | 링크를 폰에서 열기 | `link2phone [url]` (인자 없으면 클립보드의 URL) |
 | 폰 알림을 맥에서 | `phone-notify status\|apps\|deny <pkg>\|allow <pkg>\|only\|setup` |
 | 문자 읽기·검색 | `phone-sms` · `phone-sms read <번호>` · `phone-sms search <키워드>` |

@@ -47,8 +47,10 @@
 |---|---|---|
 | 맥 → 폰 텍스트 | **자동.** 맥에서 복사하면 1~2초 안에 폰 클립보드에 들어갑니다. 수동은 `clip2phone [텍스트]` | 비밀번호 관리자가 붙이는 concealed 표시가 있으면 보내지 않습니다 |
 | 폰 → 맥 텍스트 | 복사 → 빠른 설정 쓸어내리기 → 「맥으로 복사」 타일. 또는 공유 시트 「맥으로 보내기」 | 두 번 누르기가 필요합니다(아래 「알려진 한계」) |
-| 폰 → 맥 파일 | 공유 시트 「맥으로 보내기」(사진·동영상·문서, 여러 개 한 번에) | 맥의 `CLIPBRIDGE_INBOX` 폴더로 들어갑니다 |
-| 맥 → 폰 파일 | `file2phone <파일…>` | 폰 「다운로드」에 저장되고 알림을 누르면 열립니다 |
+| 폰 → 맥 파일 | 공유 시트 「맥으로 보내기」(사진·동영상·문서, 여러 개 한 번에) | 맥의 `CLIPBRIDGE_INBOX` 폴더로 들어갑니다. 끊기면 다시 공유할 때 받은 자리부터 이어 보내고, SHA-256 이 맞을 때만 파일로 둡니다 |
+| 맥 → 폰 파일 | `file2phone <파일…>` | 폰 「다운로드」에 저장되고 알림을 누르면 열립니다. 끊기면 세 번까지 다시 부르고 폰이 받은 자리부터 이어 받습니다. 맥 `clipd` 가 떠 있어야 합니다 |
+| 맥 ↔ 폰 클립보드 이미지 | 맥에서 이미지를 복사하면 자동으로 폰 클립보드에 들어갑니다. 폰은 이미지를 복사한 뒤 「맥으로 복사」 타일 | PNG 로 주고받고 한 장 10MB 까지입니다. 비밀번호 관리자 표시가 있는 항목은 보내지 않습니다 |
+| 폰 링크를 맥에서 열기 | 공유 시트 「맥에서 열기」 | 공유한 글에서 첫 http·https 주소를 골라 맥 기본 브라우저로 엽니다. 다른 스킴(file: 등)은 열지 않습니다 |
 | 맥 → 폰 링크 | `link2phone [url]` | 「다른 앱 위에 표시」를 허용하면 바로 열리고, 아니면 알림으로 옵니다 |
 | 폰 알림 → 맥 | 폰에서 알림 접근을 허용하면 맥 알림센터에 뜹니다. `phone-notify apps / deny / allow / only` 로 앱별로 거릅니다 | 알림 본문은 맥 로그에 남기지 않습니다 |
 | 맥에서 폰 알림에 답장 | [alerter](https://github.com/vjeantet/alerter) 가 있으면 맥 알림에 답장 칸이나 버튼(최대 3개)이 붙습니다. 답장을 보내거나 버튼을 누르면 폰 알림에 같은 일을 하고, 「닫기」를 누르면 폰 알림도 지웁니다. 폰에서 알림을 지우면 맥 알림도 사라집니다 | 답장 칸이 있는 알림은 답장 칸만 보입니다(alerter 가 둘을 같이 보여 주지 못합니다). 답장 글은 로그에 남기지 않습니다 |
@@ -187,7 +189,10 @@ clipbridge-pair            # QR 과 8자리 코드를 보여 주고, 폰에서 �
 - **알림 답장**: 토큰을 가진 쪽은 폰 수신 서버의 `/notify/reply`·`/notify/action`·`/notify/dismiss` 로 폰 알림에 답장하거나 버튼을 누를 수 있습니다. 맥 `clipd` 는 맥 알림에서 사람이 한 일만 보냅니다. 알림 접근을 끄면 이 경로도 함께 막힙니다(503 `no_listener`).
 - **로그**: 맥 로그에는 클립보드·알림의 **내용 대신 글자 수**만 남깁니다. 비밀번호 관리자에서 복사한 항목(concealed)은 폰으로 보내지 않습니다.
 - 폰 앱의 `ClipReceiver`(`kr.joonlab.clipbridge.SET_CLIP` 방송)는 처음에 adb 시험용으로 다른 앱에도 열려 있었습니다. 맥 CLI 와 `clipd` 는 이 방송을 쓰지 않고 수신 서버의 `POST /clip` 으로 보냅니다. 열려 있으면 같은 폰의 다른 앱이 폰 클립보드를 덮어쓸 수 있어 `exported="false"` 로 닫았습니다. adb 로 시험할 때는 `clip2phone` 이나 `curl` 로 `POST /clip` 을 부릅니다.
-- 다른 앱에 열려 있는 컴포넌트는 이유가 있는 것만 남겼습니다. `MainActivity`(실행 아이콘), `ShareActivity`(공유 시트·텍스트 선택 메뉴), `BootReceiver`(부팅·앱 교체 방송, 서비스를 띄우기만 함), `ClipTileService`·`NotifyMirror`(시스템만 붙을 수 있는 권한으로 보호). 이 목록은 `android/app/src/test` 의 `SecurityDefaultsTest` 가 확인합니다.
+- **맥에서 열기**: 토큰을 가진 쪽은 맥 `POST /open` 으로 맥 브라우저에 주소를 띄울 수 있습니다. 그래서 `clipd` 는 `http`·`https` 이고 호스트가 있는 주소만 열고, `file:`·앱 스킴은 거절합니다. 로그에는 주소 대신 호스트만 남깁니다.
+- **파일 받기**: 맥 `GET /files/<id>` 는 `file2phone` 이 내보낼 목록(`outbox`)에 올린 파일만, 올린 뒤 바뀌지 않았을 때만 내줍니다. 목록은 맥 사용자 본인이 CLI 로만 만들 수 있고 하루 뒤 지워집니다. 폰에서 받은 파일과 이미지는 해시·PNG 서명을 확인한 뒤에만 저장합니다.
+- 맥에서 받은 클립보드 이미지는 앱 안 폴더(`files/clip-images`)에 두고 `FileProvider`(exported=false)로 그 폴더만 `content://` 로 내줍니다. 다른 앱은 클립보드로 받은 주소에 한해 잠깐 읽기 권한을 받습니다.
+- 다른 앱에 열려 있는 컴포넌트는 이유가 있는 것만 남겼습니다. `MainActivity`(실행 아이콘), `ShareActivity`(공유 시트·텍스트 선택 메뉴), `OpenOnMac`(공유 시트 «맥에서 열기», `ShareActivity` 의 별칭), `BootReceiver`(부팅·앱 교체 방송, 서비스를 띄우기만 함), `ClipTileService`·`NotifyMirror`(시스템만 붙을 수 있는 권한으로 보호). 이 목록은 `android/app/src/test` 의 `SecurityDefaultsTest` 가 확인합니다.
 
 보안 기본값은 테스트로 확인합니다. 둘 다 폰이나 실행 중인 `clipd` 없이 돕니다.
 
@@ -201,6 +206,8 @@ python3 -B -m unittest discover -s server/tests -v    # clipd 를 127.0.0.1 임�
 - `server/tests/test_pairing.py`: URI 인코딩/디코딩(폰 앱과 같은 예시 문자열), 코드 만료, 잘못된 코드·토큰 거부, 5회 잠금, `POST /pair` 확정 전후의 토큰 인증.
 - `NotifyActionsTest`(JVM): 알림 버튼 고르기(최대 3개, 시스템 추천·답장 칸 제외)와 답장 글을 넣을 입력 칸 고르기.
 - `server/tests/test_macnotify.py`: alerter 인자 만들기, 결과(JSON·예전 텍스트) 읽기, 같은 알림 갈아끼우기·폰에서 지울 때 폰으로 되보내지 않기·앱별 3개/전체 20개 상한. 가짜 alerter 스크립트로 돌립니다.
+- `server/tests/test_transfer.py`: 연결이 중간에 끊긴 업로드를 `HEAD` 위치에서 이어 보내기, 이미 받은 파일을 두 번 저장하지 않기, 앞 자리 다시 보내기·뒤로 건너뛰기(409)·해시 불일치, 내려받기 Range·416·원본이 바뀌면 410, 클립보드 이미지 상한·되쏘지 않기, `check_open_url` 경계값.
+- `UrlPickTest`(JVM): 공유 글에서 http·https 주소 고르기, 다른 스킴 거절.
 - `server/tests/test_clipd.py`: 쿼리 토큰 거부, 헤더 토큰 통과, Basic 인증, `/health` 응답 범위, 바인딩 주소 고르기를 확인합니다. `CLIPBRIDGE_FAKE_MAC=1` 로 띄우므로 맥 클립보드와 알림센터를 건드리지 않습니다.
 
 ### 프로토콜 계약 테스트와 E2E
@@ -208,10 +215,10 @@ python3 -B -m unittest discover -s server/tests -v    # clipd 를 127.0.0.1 임�
 맥과 폰이 주고받는 형식은 [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md) 에 적었고, 엔드포인트마다 요청·응답 표본을 `protocol/fixtures/` 에 두었습니다. 맥 쪽 `server/tests/test_protocol_fixtures.py` 와 폰 쪽 `ProtocolFixtureTest`(JVM)가 같은 표본을 읽어 각자의 코드로 맞춥니다. 위 두 명령에 함께 들어 있습니다. 엔드포인트를 바꾸면 같은 커밋에 표본도 고칩니다(PROTOCOL.md 8절).
 
 ```bash
-scripts/e2e.sh      # 시험용 clipd(127.0.0.1 임의 포트, 가짜 클립보드)와 폰 앱 코드로 페어링·클립보드·파일·알림을 주고받는다
+scripts/e2e.sh      # 시험용 clipd(127.0.0.1 임의 포트, 가짜 클립보드)와 폰 앱 코드로 페어링·클립보드·파일(이어받기 포함)·이미지·맥에서 열기·알림을 주고받는다
 ```
 
-`e2e.sh` 는 임시 폴더만 쓰고 끝나면 서버를 끄고 지웁니다. 실행 중인 `clipd`(8787)와 진짜 맥 클립보드는 건드리지 않습니다. 맥 → 폰 방향은 폰 서버가 Android 서비스라 E2E 에 넣지 못했고, 표본 테스트로만 확인합니다.
+`e2e.sh` 는 임시 폴더만 쓰고 끝나면 서버를 끄고 지웁니다. 실행 중인 `clipd`(8787)와 진짜 맥 클립보드는 건드리지 않습니다. clipd 가 폰 수신 서버로 보내는 요청은 폰 서버가 Android 서비스라 E2E 에 넣지 못했고, 표본 테스트로만 확인합니다. 폰이 맥에서 파일을 이어 받는 부분은 E2E 가 실제 clipd 와 돌립니다.
 
 ## 알려진 한계
 
@@ -222,6 +229,9 @@ scripts/e2e.sh      # 시험용 clipd(127.0.0.1 임의 포트, 가짜 클립보�
 - `phone-home` 은 One UI 런처의 라벨과 resource-id 에 기대므로 런처가 바뀌면 깨질 수 있습니다. `ls`·`pull` 외의 쓰기 명령은 CLI 형태로는 충분히 돌려 보지 못했습니다.
 - 맥과 폰이 한 쌍이라는 전제입니다. 맥은 여러 폰과 페어링할 수 있지만 맥 → 폰 전송은 가장 최근에 페어링한 폰으로만 갑니다. 폰은 맥 하나와만 페어링합니다.
 - 페어링 QR 읽기와 Keystore 저장은 빌드와 JVM 테스트까지만 확인했고, 실기에서는 아직 돌려 보지 않았습니다.
+- 파일 이어받기·클립보드 이미지·«맥에서 열기»도 빌드, JVM 테스트, E2E(시험용 clipd)까지만 확인했습니다. 폰 클립보드에 넣은 `content://` 이미지를 다른 앱이 붙여 넣는지, 맥 `«class PNGf»` 붙여 넣기, 실제 tailnet 에서 끊긴 전송은 실기에서 아직 확인하지 않았습니다.
+- 폰 → 맥 파일은 보내기 전에 파일을 한 번 다 읽어 해시를 냅니다. 큰 동영상은 보내기 시작까지 몇 초 걸립니다.
+- 폰이 `/fetch` 를 처리하는 동안(내려받는 내내) `file2phone` 은 응답을 기다립니다. 한 번에 한 파일씩 받습니다.
 - 폰 온디바이스 전사(삼성 음성녹음 앱 자동화)는 이 저장소에서 뺐습니다. 별도 저장소로 공개합니다.
 
 ## 만든 과정
@@ -251,4 +261,4 @@ scripts/e2e.sh      # 시험용 clipd(127.0.0.1 임의 포트, 가짜 클립보�
 
 ## 라이선스
 
-MIT — [LICENSE](LICENSE). 앱에 들어 있는 Pretendard 글꼴은 SIL Open Font License 1.1 입니다([third_party/Pretendard-OFL.txt](third_party/Pretendard-OFL.txt)). 페어링 QR 읽기 코드 두 파일은 Unison(MIT)의 구조를 따랐습니다. 자세한 내용은 [NOTICE](NOTICE).
+MIT — [LICENSE](LICENSE). 앱에 들어 있는 Pretendard 글꼴은 SIL Open Font License 1.1 입니다([third_party/Pretendard-OFL.txt](third_party/Pretendard-OFL.txt)). 페어링 QR 읽기 코드 두 파일은 Unison(MIT)의 구조를 따랐고, 알림 답장과 파일 이어받기는 Unison 의 구조를 참고해 새로 썼습니다. 자세한 내용은 [NOTICE](NOTICE).
