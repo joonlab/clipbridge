@@ -1,5 +1,6 @@
 package kr.joonlab.clipbridge
 
+import kr.joonlab.clipbridge.notify.NotifyActions
 import kr.joonlab.clipbridge.wire.MacApi
 import kr.joonlab.clipbridge.wire.PhoneApi
 import kr.joonlab.clipbridge.wire.WireRequest
@@ -29,6 +30,7 @@ import java.io.File
 class ProtocolFixtureTest {
 
     private val dir = File("../../protocol/fixtures")
+    private val KEY = "0|com.example.chat|7|null|10001"
     private val token = "k".repeat(43)
 
     private val fixtures: Map<String, JSONObject> by lazy {
@@ -73,11 +75,29 @@ class ProtocolFixtureTest {
             assertTrue(r.ok); assertEquals(name, r.saved); assertEquals(body.size.toLong(), r.bytes)
         },
         "mac.notify.post" to { fx ->
-            val j = fx.req().getJSONObject("body").getJSONObject("json")
-            val n = MacApi.Notice(j.getString("pkg"), j.getString("app"), j.getString("title"), j.getString("text"),
-                j.getString("category"), j.getLong("when"), j.getString("key"))
+            val n = notice(fx)
+            assertTrue(n.actions.isEmpty()); assertFalse(n.reply)
             assertRequest(fx, MacApi.notifyPost(token, n))
             assertTrue(MacApi.parseNotifyReply(sampleBody(fx)).shown)
+        },
+        "mac.notify.post.actions" to { fx ->
+            val n = notice(fx)
+            assertTrue(n.reply); assertEquals(listOf(1, 2), n.actions.map { it.index })
+            assertRequest(fx, MacApi.notifyPost(token, n))
+            // 폰이 실제로 고르는 규칙(NotifyActions)으로 만든 버튼이 표본과 같아야 한다
+            val s = NotifyActions.summarize(listOf(
+                NotifyActions.ActionInfo("답장", listOf(NotifyActions.InputInfo("reply", true))),
+                NotifyActions.ActionInfo(n.actions[0].title, emptyList()),
+                NotifyActions.ActionInfo(n.actions[1].title, emptyList())))
+            assertEquals(n.actions, s.buttons.map { MacApi.NoticeAction(it.index, it.title) })
+            assertEquals(n.reply, s.replyIndex != null)
+            assertTrue(MacApi.parseNotifyReply(sampleBody(fx)).shown)
+        },
+        "mac.notify-removed.post" to { fx ->
+            val key = fx.req().getJSONObject("body").getJSONObject("json").getString("key")
+            assertRequest(fx, MacApi.notifyRemovedPost(token, key))
+            val r = MacApi.parseNotifyRemoved(sampleBody(fx))
+            assertTrue(r.ok); assertTrue(r.closed)
         },
         "mac.pair.qr" to { fx ->
             val qrToken = fx.req().getJSONObject("headers").getString(MacApi.TOKEN_HEADER)
@@ -137,7 +157,37 @@ class ProtocolFixtureTest {
             assertReply(fx, PhoneApi.smsList(true, fx.resJson().getJSONArray("messages")))
         },
         "phone.error.forbidden" to { fx -> assertReply(fx, PhoneApi.error("forbidden")) },
+        "phone.notify-reply.post" to { fx ->
+            val c = notifyCommand(fx)
+            assertEquals(PhoneApi.NotifyCommand.Reply(KEY, "지어낸 답장입니다"), c)
+            assertNotifyReply(fx, null)
+        },
+        "phone.notify-action.post" to { fx ->
+            assertEquals(PhoneApi.NotifyCommand.Action(KEY, 2), notifyCommand(fx))
+            assertNotifyReply(fx, null)
+        },
+        "phone.notify-dismiss.post" to { fx ->
+            assertEquals(PhoneApi.NotifyCommand.Dismiss(KEY), notifyCommand(fx))
+            assertNotifyReply(fx, null)
+        },
+        "phone.notify-action.gone" to { fx ->
+            assertEquals(PhoneApi.NotifyCommand.Action(KEY, 1), notifyCommand(fx))
+            // NotifyActions 가 «알림 없음»을 돌려줄 때의 코드와 응답
+            val why = (NotifyActions.planAction(null, 1) as NotifyActions.Outcome.Fail).why.code
+            assertNotifyReply(fx, why)
+        },
     )
+
+    @Test fun notifyCommandRejectsBadBodies() {
+        assertNull(PhoneApi.parseNotifyCommand("/notify/reply", "not json"))
+        assertNull(PhoneApi.parseNotifyCommand("/notify/reply", """{"key":"k"}"""))
+        assertNull(PhoneApi.parseNotifyCommand("/notify/reply", """{"text":"x"}"""))
+        assertNull(PhoneApi.parseNotifyCommand("/notify/action", """{"key":"k","index":"1"}"""))
+        assertNull(PhoneApi.parseNotifyCommand("/notify/other", """{"key":"k"}"""))
+        assertEquals(400, PhoneApi.notifyCommandStatus("bad request"))
+        assertEquals(503, PhoneApi.notifyCommandStatus("no_listener"))
+        for (f in NotifyActions.Failure.values()) assertTrue(PhoneApi.notifyCommandStatus(f.code) in setOf(404, 422))
+    }
 
     @Test fun macFixturesMatchMacApi() {
         val ids = fixtures.values.filter { it.getString("server") == "mac" && it.getString("client") == "phone-app" }
@@ -193,6 +243,23 @@ class ProtocolFixtureTest {
     }
 
     // ── 도우미 ────────────────────────────────────────────────────────────
+
+    private fun notice(fx: JSONObject): MacApi.Notice {
+        val j = fx.req().getJSONObject("body").getJSONObject("json")
+        val acts = j.getJSONArray("actions")
+        return MacApi.Notice(j.getString("pkg"), j.getString("app"), j.getString("title"), j.getString("text"),
+            j.getString("category"), j.getLong("when"), j.getString("key"),
+            (0 until acts.length()).map { acts.getJSONObject(it).let { a -> MacApi.NoticeAction(a.getInt("index"), a.getString("title")) } },
+            j.getBoolean("reply"))
+    }
+
+    private fun notifyCommand(fx: JSONObject): PhoneApi.NotifyCommand? =
+        PhoneApi.parseNotifyCommand(fx.req().getString("path"), fx.req().getJSONObject("body").getJSONObject("json").toString())
+
+    private fun assertNotifyReply(fx: JSONObject, failure: String?) {
+        assertEquals("status", fx.getJSONObject("response").getInt("status"), PhoneApi.notifyCommandStatus(failure))
+        assertReply(fx, PhoneApi.notifyCommandReply(failure))
+    }
 
     private fun runCase(id: String, case: (JSONObject) -> Unit) {
         try {

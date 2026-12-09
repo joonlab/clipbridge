@@ -34,6 +34,7 @@ import stat
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import pairing  # noqa: E402  (같은 폴더의 server/pairing.py)
+import macnotify  # noqa: E402  (같은 폴더의 server/macnotify.py)
 
 PORT = 8787
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -164,9 +165,9 @@ def mac_copy(text):
     subprocess.run(["pbcopy"], input=text, text=True)
 
 
-def _fake_notify(title, body):
+def _fake_notify(title, body, **extra):
     with open(FAKE_NOTIFY, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"title": title, "body": body}, ensure_ascii=False) + "\n")
+        f.write(json.dumps({"title": title, "body": body, **extra}, ensure_ascii=False) + "\n")
 
 
 def _warn_loose_config_mode():
@@ -230,6 +231,32 @@ def set_watch(on):
         f.write("on" if on else "off")
 
 
+def phone_post(path, data, content_type, timeout=4):
+    """폰 수신 서버로 POST 한다. (HTTP 상태, 응답 JSON 또는 None). 연결이 안 되면 예외를 그대로 낸다."""
+    # 페어링한 폰이 있으면 그 기기 토큰으로, 주소는 설정값이 우선이고 없으면 페어링 때 본 주소
+    host, token = pairing.phone_target(PAIRS, PHONE_HOST, TOKEN)
+    if not host:
+        raise ConnectionError("폰 주소 없음(CLIPBRIDGE_PHONE_HOST 또는 페어링)")
+    req = urllib.request.Request(
+        f"http://{host}:{PHONE_PORT}{path}",
+        data=data,
+        headers={
+            "X-ClipBridge-Token": token,
+            "Content-Type": content_type,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            status, raw = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        status, raw = e.code, e.read()
+    try:
+        return status, json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return status, None
+
+
 def push_to_phone(text):
     """폰 클립보드에 넣는다. (성공여부, 메시지)"""
     global _phone_ok
@@ -237,22 +264,12 @@ def push_to_phone(text):
         return False, "빈 텍스트"
     if len(text) > MAX_PUSH_CHARS:
         return False, f"너무 김 ({len(text)}자 > {MAX_PUSH_CHARS})"
-    # 페어링한 폰이 있으면 그 기기 토큰으로, 주소는 설정값이 우선이고 없으면 페어링 때 본 주소
-    host, token = pairing.phone_target(PAIRS, PHONE_HOST, TOKEN)
-    if not host:
+    if not pairing.phone_target(PAIRS, PHONE_HOST, TOKEN)[0]:
         return False, "폰 주소 없음(CLIPBRIDGE_PHONE_HOST 또는 페어링)"
-    req = urllib.request.Request(
-        f"http://{host}:{PHONE_PORT}/clip",
-        data=text.encode("utf-8"),
-        headers={
-            "X-ClipBridge-Token": token,
-            "Content-Type": "text/plain; charset=utf-8",
-        },
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(req, timeout=4) as r:
-            r.read()
+        status, _ = phone_post("/clip", text.encode("utf-8"), "text/plain; charset=utf-8")
+        if status != 200:
+            raise ConnectionError(f"HTTP {status}")
         if _phone_ok is False:
             log("폰 연결 회복 — 맥→폰 전송 재개")
         _phone_ok = True
@@ -310,27 +327,90 @@ def bump_notify_stat(pkg, app, blocked):
         json.dump(st, f, ensure_ascii=False, indent=2)
 
 
-def show_mac_notification(app, title, text, pkg):
-    """terminal-notifier 가 있으면 그걸로(앱별 묶음 지원), 없으면 osascript."""
+# 맥 알림을 띄우는 도구. alerter 가 있으면 답장 칸·버튼을 쓰고 결과를 폰으로 돌려보낸다(server/macnotify.py).
+# 시험(FAKE_MAC) 때는 CLIPBRIDGE_ALERTER 로 가짜 alerter 를 직접 준 경우에만 쓴다.
+if FAKE_MAC:
+    ALERTER = CFG.get("CLIPBRIDGE_ALERTER") or None
+else:
+    ALERTER = macnotify.find_tool("alerter", macnotify.ALERTER_CANDIDATES, CFG.get("CLIPBRIDGE_ALERTER", ""))
+TERMINAL_NOTIFIER = None if FAKE_MAC else macnotify.find_tool("terminal-notifier", macnotify.TN_CANDIDATES)
+
+# 맥 알림에서 한 일 → 폰 수신 서버 경로
+ALERT_PATHS = {"reply": "/notify/reply", "action": "/notify/action", "dismiss": "/notify/dismiss"}
+
+
+def alert_request(key, result):
+    """alerter 결과를 폰으로 보낼 (경로, 본문 dict) 로 바꾼다. 보낼 것이 없으면 None."""
+    kind = result.get("kind")
+    if kind == "reply":
+        return ALERT_PATHS[kind], {"key": key, "text": result["text"]}
+    if kind == "action":
+        return ALERT_PATHS[kind], {"key": key, "index": result["index"]}
+    if kind == "dismiss":
+        return ALERT_PATHS[kind], {"key": key}
+    return None
+
+
+def send_alert_result(key, result):
+    """맥 알림에서 답장·버튼·닫기를 하면 폰 알림에 같은 일을 시킨다. (성공여부, error)"""
+    req = alert_request(key, result)
+    if not req:
+        return False, "nothing"
+    path, body = req
+    try:
+        status, reply = phone_post(path, json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                                   "application/json; charset=utf-8")
+    except Exception as e:   # noqa: BLE001
+        log(f"⚠️ 알림 {result['kind']} 을 폰에 못 보냄 ({type(e).__name__})")
+        return False, type(e).__name__
+    ok = status == 200 and bool(reply and reply.get("ok"))
+    err = None if ok else ((reply or {}).get("error") or f"HTTP {status}")
+    # 답장 글은 로그에 남기지 않는다
+    log(f"🔔 맥 → 폰 알림 {result['kind']} {'ok' if ok else err}")
+    return ok, err
+
+
+ALERTS = macnotify.AlertCenter(ALERTER, send_alert_result, log) if ALERTER else None
+
+
+def clean_actions(raw):
+    """/notify 의 actions 를 검사한다. [{"index": int, "title": str}] 최대 3개, 아니면 빈 목록."""
+    out = []
+    if not isinstance(raw, list):
+        return out
+    for a in raw:
+        if isinstance(a, dict) and isinstance(a.get("index"), int) and not isinstance(a.get("index"), bool) \
+                and isinstance(a.get("title"), str) and a["title"].strip():
+            out.append({"index": a["index"], "title": a["title"].strip()[:40]})
+        if len(out) == 3:
+            break
+    return out
+
+
+def show_mac_notification(app, title, text, pkg, key="", actions=(), reply=False):
+    """alerter 가 있으면 답장·버튼이 되는 알림으로, 없으면 terminal-notifier, 그것도 없으면 osascript."""
     body = text or title
     sub = title if text else ""
     if FAKE_MAC:
-        _fake_notify(app, body)
+        _fake_notify(app, body, actions=[a["title"] for a in actions], reply=bool(reply))
+    if ALERTS:
+        if ALERTS.show(key or f"{pkg}|{title}", pkg, app, title, text, actions, reply):
+            return
+    if FAKE_MAC:
         return
-    tn = shutil.which("terminal-notifier") or "/opt/homebrew/bin/terminal-notifier"
-    try:
-        subprocess.run([
-            tn,
-            "-title", f"📱 {app}",
-            "-subtitle", sub,
-            "-message", body[:400],
-            "-group", f"clipbridge-{pkg}",    # 같은 앱은 갈아끼운다 — 쌓이지 않게
-        ], capture_output=True, timeout=5)
-        return
-    except Exception:
-        pass
+    if TERMINAL_NOTIFIER:
+        try:
+            subprocess.run([
+                TERMINAL_NOTIFIER,
+                "-title", f"📱 {app}",
+                "-subtitle", sub,
+                "-message", body[:400],
+                "-group", f"clipbridge-{pkg}",    # 같은 앱은 갈아끼운다 — 쌓이지 않게
+            ], capture_output=True, timeout=5)
+            return
+        except Exception:
+            pass
     notify(app, (f"{title} — " if title else "") + body[:150])
-
 
 
 def clipboard_watcher():
@@ -638,6 +718,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             app = ev.get("app", pkg)
             title = ev.get("title", "")
             text = ev.get("text", "")
+            key = ev.get("key", "") if isinstance(ev.get("key"), str) else ""
+            # 예전 폰 앱은 actions·reply 를 보내지 않는다. 그때는 버튼 없는 알림이다
+            actions = clean_actions(ev.get("actions"))
+            reply = ev.get("reply") is True
 
             cfg = notify_filter()
             listed = pkg in cfg["apps"]
@@ -646,11 +730,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             bump_notify_stat(pkg, app, blocked)
 
             if not blocked:
-                show_mac_notification(app, title, text, pkg)
+                show_mac_notification(app, title, text, pkg, key, actions, reply)
                 # 본문은 로그에 남기지 않는다 — 카톡·문자 내용이 평문으로 쌓인다.
                 # 알림 자체는 맥 알림센터에 뜨므로 로그에는 «왔다»만 있으면 된다.
                 log(f"🔔 {app} ({len(title) + len(text)}자)")
             self._reply(200, {"ok": True, "shown": not blocked})
+            return
+
+        if self.path == "/notify-removed":
+            # 폰에서 알림이 지워졌다(읽음·스와이프·앱이 치움). 맥에 떠 있는 같은 알림도 치운다.
+            n = int(self.headers.get("Content-Length", 0))
+            try:
+                ev = json.loads(self.rfile.read(n).decode("utf-8")) if n else {}
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                ev = None
+            if not isinstance(ev, dict) or not isinstance(ev.get("key"), str) or not ev["key"]:
+                self._reply(400, {"ok": False, "error": "bad json"})
+                return
+            closed = ALERTS.remove(ev["key"]) if ALERTS else False
+            self._reply(200, {"ok": True, "closed": closed})
             return
 
         if self.path.startswith("/notify-filter"):

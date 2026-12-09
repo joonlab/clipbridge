@@ -1,6 +1,6 @@
 {
   "id": "mac.notify.post",
-  "about": "폰 알림 한 건을 맥 알림센터로",
+  "about": "폰 알림 한 건을 맥 알림으로. 버튼과 답장 칸이 없는 알림",
   "server": "mac",
   "client": "phone-app",
   "request": {
@@ -18,7 +18,9 @@
         "text": "합성 데이터로 만든 알림입니다",
         "category": "msg",
         "when": 1765000000000,
-        "key": "0|com.example.chat|1|null|10001"
+        "key": "0|com.example.chat|1|null|10001",
+        "actions": [],
+        "reply": false
       }
     }
   },
@@ -32,7 +34,9 @@
   "effect": {
     "mac_notification": {
       "title": "예시 메신저",
-      "body": "합성 데이터로 만든 알림입니다"
+      "body": "합성 데이터로 만든 알림입니다",
+      "actions": [],
+      "reply": false
     }
   }
 }

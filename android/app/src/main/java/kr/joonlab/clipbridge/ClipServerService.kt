@@ -292,6 +292,26 @@ class ClipServerService : Service() {
                             }
                         }
 
+                        // 맥 알림에서 한 답장·버튼·닫기(clipd 가 alerter 결과를 읽고 보낸다)
+                        "/notify/reply", "/notify/action", "/notify/dismiss" -> {
+                            if (len <= 0 || len > MAX_BYTES) {
+                                reply(out, 413, PhoneApi.error("bad length"))
+                                return@use
+                            }
+                            val buf = ByteArray(len.toInt())
+                            var read = 0
+                            while (read < len) {
+                                val n = input.read(buf, read, len.toInt() - read)
+                                if (n < 0) break
+                                read += n
+                            }
+                            val cmd = PhoneApi.parseNotifyCommand(path, String(buf, 0, read, Charsets.UTF_8))
+                            val failure = if (cmd == null) "bad request" else NotifyMirror.execute(cmd)
+                            // 답장 글은 기록하지 않는다
+                            if (failure == null) Log.i(TAG, "맥 알림 명령 ${path.substringAfterLast('/')}")
+                            reply(out, PhoneApi.notifyCommandStatus(failure), PhoneApi.notifyCommandReply(failure))
+                        }
+
                         "/sms" -> {
                             if (len <= 0 || len > MAX_BYTES) {
                                 reply(out, 413, PhoneApi.error("bad length"))

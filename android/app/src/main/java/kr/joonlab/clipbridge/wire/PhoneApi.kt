@@ -40,6 +40,50 @@ object PhoneApi {
         return SmsSend(j.optString("to"), j.optString("text"))
     }
 
+    /** 맥 알림에서 한 일. 맥 clipd 가 alerter 결과를 읽고 보낸다. key 는 StatusBarNotification.key */
+    sealed class NotifyCommand {
+        abstract val key: String
+        data class Reply(override val key: String, val text: String) : NotifyCommand()
+        data class Action(override val key: String, val index: Int) : NotifyCommand()
+        data class Dismiss(override val key: String) : NotifyCommand()
+    }
+
+    const val NOTIFY_REPLY = "/notify/reply"
+    const val NOTIFY_ACTION = "/notify/action"
+    const val NOTIFY_DISMISS = "/notify/dismiss"
+
+    /**
+     * POST /notify/reply {"key","text"}, /notify/action {"key","index"}, /notify/dismiss {"key"} 을 읽는다.
+     * 형식이 틀리면 null(400 bad request).
+     */
+    fun parseNotifyCommand(path: String, body: String): NotifyCommand? {
+        val j = try { JSONObject(body) } catch (_: Exception) { return null }
+        val key = j.optString("key")
+        if (key.isEmpty()) return null
+        return when (path) {
+            NOTIFY_REPLY -> if (j.opt("text") is String) NotifyCommand.Reply(key, j.getString("text")) else null
+            NOTIFY_ACTION -> (j.opt("index") as? Int)?.let { NotifyCommand.Action(key, it) }
+            NOTIFY_DISMISS -> NotifyCommand.Dismiss(key)
+            else -> null
+        }
+    }
+
+    /**
+     * 알림 명령 응답의 HTTP 상태. error 가 null 이면 200.
+     * gone 404 · no_listener 503 · no_reply/bad_index/empty 422 · bad request 400 · 그 밖 500
+     */
+    fun notifyCommandStatus(failure: String?): Int = when (failure) {
+        null -> 200
+        "gone" -> 404
+        "no_listener" -> 503
+        "no_reply", "bad_index", "empty" -> 422
+        "bad request" -> 400
+        else -> 500
+    }
+
+    fun notifyCommandReply(failure: String?): String =
+        if (failure == null) JSONObject().put("ok", true).toString() else error(failure)
+
     /** POST /file 의 X-Filename(URL 인코딩). 없으면 mac-file, 디코딩에 실패하면 원문 */
     fun decodeFileName(raw: String?): String {
         if (raw.isNullOrEmpty()) return "mac-file"

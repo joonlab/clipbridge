@@ -73,10 +73,16 @@ class CrossPlatformE2ETest {
         assertTrue(saved.ok); assertEquals(f.name, saved.saved); assertEquals(f.length(), saved.bytes)
 
         // 6) 알림
-        val n = MacApi.Notice("com.example.e2e", "E2E 앱", "E2E 제목", "E2E 본문", "msg", 1765000000000L, "e2e-key")
+        val n = MacApi.Notice("com.example.e2e", "E2E 앱", "E2E 제목", "E2E 본문", "msg", 1765000000000L, "e2e-key",
+            listOf(MacApi.NoticeAction(1, "읽음")), reply = true)
         val nr = mac.send(MacApi.notifyPost(deviceToken, n))
         assertEquals(200, nr.status)
         assertTrue(MacApi.parseNotifyReply(nr.body).shown)
+        // 폰에서 지운 알림. 시험 clipd 에는 alerter 가 없어 떠 있던 맥 알림이 없다(closed=false)
+        val rr = mac.send(MacApi.notifyRemovedPost(deviceToken, "e2e-key"))
+        assertEquals(rr.body, 200, rr.status)
+        val removed = MacApi.parseNotifyRemoved(rr.body)
+        assertTrue(removed.ok); assertFalse(removed.closed)
 
         // 7) /watch
         val w = mac.send(MacApi.watch(deviceToken))

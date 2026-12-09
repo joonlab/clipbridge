@@ -1,0 +1,33 @@
+{
+  "id": "phone.notify-action.post",
+  "about": "맥 알림의 버튼을 눌렀다. index 는 /notify 로 받은 actions 의 index(폰 쪽 위치)",
+  "server": "phone",
+  "client": "clipd",
+  "setup": {
+    "alerter_output": {
+      "activationType": "actionClicked",
+      "activationValue": "알림 끄기",
+      "activationValueIndex": "1"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "path": "/notify/action",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "key": "0|com.example.chat|7|null|10001",
+        "index": 2
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true
+    }
+  }
+}

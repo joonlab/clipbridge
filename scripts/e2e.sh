@@ -115,7 +115,7 @@ cmp -s "$SEND_FILE" "$RECEIVED" || fail "폰 → 맥 파일 바이트가 다르�
 "$PY" -B - "$WORK/state/fake-notify.jsonl" <<'PY' || fail "맥 (가짜) 알림 기록이 다르다"
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]
-assert {"title": "E2E 앱", "body": "E2E 본문"} in rows, rows
+assert {"title": "E2E 앱", "body": "E2E 본문", "actions": ["읽음"], "reply": True} in rows, rows
 PY
 
 "$PY" -B - "$WORK/config/devices.json" <<'PY' || fail "페어링한 기기가 devices.json 에 없다"

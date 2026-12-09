@@ -1,5 +1,6 @@
 package kr.joonlab.clipbridge.wire
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 
@@ -58,7 +59,13 @@ object MacApi {
     fun filePost(token: String, name: String, bytes: ByteArray): WireRequest =
         WireRequest("POST", "/file", fileHeaders(token, name), bytes)
 
-    /** 폰 알림 한 건. when 은 알림 시각(epoch ms), key 는 StatusBarNotification.key */
+    /** 맥 알림에 보일 버튼. index 는 폰 Notification.actions 에서의 위치라 맥이 그대로 돌려준다. */
+    data class NoticeAction(val index: Int, val title: String)
+
+    /**
+     * 폰 알림 한 건. when 은 알림 시각(epoch ms), key 는 StatusBarNotification.key.
+     * actions 는 답장 칸이 없는 버튼(최대 3개), reply 는 답장 칸이 있는 알림인지.
+     */
     data class Notice(
         val pkg: String,
         val app: String,
@@ -67,6 +74,8 @@ object MacApi {
         val category: String,
         val `when`: Long,
         val key: String,
+        val actions: List<NoticeAction> = emptyList(),
+        val reply: Boolean = false,
     )
 
     fun notifyBody(n: Notice): String = JSONObject()
@@ -77,12 +86,21 @@ object MacApi {
         .put("category", n.category)
         .put("when", n.`when`)
         .put("key", n.key)
+        .put("actions", JSONArray().also { a ->
+            n.actions.forEach { a.put(JSONObject().put("index", it.index).put("title", it.title)) }
+        })
+        .put("reply", n.reply)
         .toString()
 
     /** POST /notify — 폰 알림을 맥 알림센터로 */
     fun notifyPost(token: String, n: Notice): WireRequest =
         WireRequest("POST", "/notify", linkedMapOf("Content-Type" to JSON, TOKEN_HEADER to token),
             notifyBody(n).toByteArray(Charsets.UTF_8))
+
+    /** POST /notify-removed — 폰에서 알림이 지워졌다. 맥에 떠 있는 같은 알림을 치운다 */
+    fun notifyRemovedPost(token: String, key: String): WireRequest =
+        WireRequest("POST", "/notify-removed", linkedMapOf("Content-Type" to JSON, TOKEN_HEADER to token),
+            JSONObject().put("key", key).toString().toByteArray(Charsets.UTF_8))
 
     /**
      * POST /pair — 페어링 확정. QR 로 받은 기기 토큰이 있으면 헤더에 싣고,
@@ -110,6 +128,8 @@ object MacApi {
     data class ClipReply(val ok: Boolean, val chars: Int)
     data class FileReply(val ok: Boolean, val saved: String, val bytes: Long)
     data class NotifyReply(val ok: Boolean, val shown: Boolean)
+    /** closed: 맥에 떠 있던 알림이 있어 치웠는지 */
+    data class NotifyRemovedReply(val ok: Boolean, val closed: Boolean)
     /** 성공이면 deviceId, 코드만 입력했으면 token 도 온다. 실패면 error 에 상태 이름(server/pairing.py) */
     data class PairReply(val ok: Boolean, val deviceId: String?, val token: String?, val error: String?)
 
@@ -132,6 +152,10 @@ object MacApi {
 
     fun parseNotifyReply(body: String): NotifyReply = obj(body).let {
         NotifyReply(it.optBoolean("ok"), it.optBoolean("shown"))
+    }
+
+    fun parseNotifyRemoved(body: String): NotifyRemovedReply = obj(body).let {
+        NotifyRemovedReply(it.optBoolean("ok"), it.optBoolean("closed"))
     }
 
     fun parsePair(body: String): PairReply = obj(body).let {

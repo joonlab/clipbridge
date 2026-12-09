@@ -7,6 +7,7 @@
 
 - server=mac 인 fixture: 요청을 그대로 clipd 에 보내고, 응답(상태·JSON)과 효과(클립보드·받은 파일·알림)를 맞춘다.
 - server=phone 이고 client=clipd 인 fixture: clipd 의 push_to_phone 이 보내는 요청이 fixture 와 같은지 가짜 폰으로 받아 본다.
+  알림 답장·버튼·닫기(phone.notify-*)는 가짜 alerter 가 setup.alerter_output 을 내게 해서 clipd 가 보내는 요청을 맞춘다.
 - 나머지 server=phone fixture: CLI 가 만드는 값(파일 이름 인코딩·문자 JSON)이 fixture 와 맞는지 본다.
 - clipd.py 에 있는 경로마다 fixture 가 하나 이상 있어야 한다(새 엔드포인트를 넣으면 fixture 도 넣는다).
 
@@ -130,8 +131,9 @@ def _load_clipd(tmp):
 class FakePhone:
     """폰 수신 서버 대신 요청을 받아 적고 phone.clip.post 응답을 돌려준다(127.0.0.1 임의 포트)."""
 
-    def __init__(self):
+    def __init__(self, responses=None):
         self.requests = []
+        self.responses = responses or {}      # 경로 → (상태, JSON). 없으면 /clip 응답 모양
         outer = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -141,8 +143,10 @@ class FakePhone:
                 outer.requests.append({"method": "POST", "path": self.path,
                                        "headers": dict(self.headers.items()), "body": body})
                 text = body.decode("utf-8")
-                out = json.dumps({"ok": True, "chars": len(text.encode("utf-16-le")) // 2}).encode()
-                self.send_response(200)
+                status, payload = outer.responses.get(
+                    self.path, (200, {"ok": True, "chars": len(text.encode("utf-16-le")) // 2}))
+                out = json.dumps(payload, ensure_ascii=False).encode()
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Content-Length", str(len(out)))
                 self.end_headers()
@@ -184,7 +188,7 @@ class MacFixtureTest(unittest.TestCase):
 
     def _reset(self):
         c = self.clipd
-        for p in (c.FAKE_CLIPBOARD, c.FAKE_NOTIFY, c.WATCH_STATE, c.NOTIFY_FILTER,
+        for p in (c.FAKE_CLIPBOARD, c.FAKE_NOTIFY, c.WATCH_STATE, c.NOTIFY_FILTER, c.NOTIFY_STATS,
                   c.PAIRS.pending_path, c.PAIRS.devices_path):
             try:
                 os.remove(p)
@@ -296,6 +300,106 @@ class MacFixtureTest(unittest.TestCase):
         finally:
             phone.close()
             self._reset()
+
+    def test_alerter_results_match_phone_notify_fixtures(self):
+        """맥 알림에서 답장·버튼·닫기를 하면 clipd 가 폰에 보내는 요청이 phone.notify-* 와 같다.
+
+        알림은 mac.notify.post.actions 를 그대로 /notify 로 보내 띄우고, 가짜 alerter 가 setup.alerter_output 을 낸다."""
+        import macnotify
+        show = self.fixtures["mac.notify.post.actions"]["request"]
+        ids = sorted(i for i, fx in self.fixtures.items()
+                     if fx["server"] == "phone" and fx["client"] == "clipd" and "alerter_output" in fx.get("setup", {}))
+        self.assertGreaterEqual(len(ids), 4)
+        c = self.clipd
+        for fid in ids:
+            fx = self.fixtures[fid]
+            req = fx["request"]
+            with self.subTest(fid):
+                self._reset()
+                folder = tempfile.mkdtemp(prefix="fake-alerter-", dir=self.tmp)
+                alerter = os.path.join(folder, "alerter")
+                with open(os.path.join(folder, "out.json"), "w", encoding="utf-8") as f:
+                    json.dump(fx["setup"]["alerter_output"], f, ensure_ascii=False)
+                with open(alerter, "w", encoding="utf-8") as f:
+                    f.write(f'#!/bin/sh\n[ "$1" = "--json" ] && cat "{folder}/out.json"\nexit 0\n')
+                os.chmod(alerter, 0o700)
+                got = []
+                done = threading.Event()
+
+                def on_result(key, res):
+                    got.append(c.send_alert_result(key, res))
+                    done.set()
+
+                phone = FakePhone({req["path"]: (fx["response"]["status"], fx["response"]["json"])})
+                c.PHONE_HOST, c.PHONE_PORT = "127.0.0.1", phone.port
+                c.ALERTS = macnotify.AlertCenter(alerter, on_result, c.log)
+                try:
+                    status, text = self._send(show)
+                    self.assertEqual(status, 200, text)
+                    self.assertTrue(done.wait(5), "alerter 결과가 폰으로 가지 않았다")
+                    self.assertEqual(len(phone.requests), 1)
+                    sent = phone.requests[0]
+                    self.assertEqual(sent["method"], req["method"])
+                    self.assertEqual(sent["path"], req["path"])
+                    self.assertEqual(json.loads(sent["body"].decode("utf-8")), req["body"]["json"])
+                    hdr = {k.lower(): v for k, v in sent["headers"].items()}
+                    for k, v in subst(req["headers"], TOKEN).items():
+                        self.assertEqual(hdr.get(k.lower()), v, f"헤더 {k}")
+                    ok = fx["response"]["status"] == 200
+                    self.assertEqual(got, [(ok, None if ok else fx["response"]["json"]["error"])])
+                finally:
+                    c.ALERTS = None
+                    phone.close()
+        self._reset()
+
+    def test_notify_removed_closes_live_alert(self):
+        """폰에서 지운 알림(mac.notify-removed.post)은 맥에 떠 있던 알림을 치우고 closed=true 를 준다."""
+        import macnotify
+        c = self.clipd
+        self._reset()
+        folder = tempfile.mkdtemp(prefix="fake-alerter-", dir=self.tmp)
+        alerter = os.path.join(folder, "alerter")
+        with open(alerter, "w", encoding="utf-8") as f:
+            f.write(f'#!/bin/sh\nprintf "%s\\n" "$1" >> "{folder}/calls.log"\n'
+                    '[ "$1" = "--json" ] && sleep 5\nexit 0\n')
+        os.chmod(alerter, 0o700)
+        results = []
+        c.ALERTS = macnotify.AlertCenter(alerter, lambda k, r: results.append(r), c.log)
+        try:
+            status, _ = self._send(self.fixtures["mac.notify.post.actions"]["request"])
+            self.assertEqual(status, 200)
+            self.assertEqual(c.ALERTS.count(), 1)
+            status, text = self._send(self.fixtures["mac.notify-removed.post"]["request"])
+            self.assertEqual((status, json.loads(text)), (200, {"ok": True, "closed": True}))
+            self.assertEqual(c.ALERTS.count(), 0)
+            with open(os.path.join(folder, "calls.log"), encoding="utf-8") as f:
+                self.assertTrue(any(x.startswith("--remove=") for x in f.read().splitlines()))
+            self.assertEqual(results, [])
+        finally:
+            c.ALERTS = None
+            self._reset()
+
+    def test_old_phone_app_notify_without_actions(self):
+        """actions·reply 를 보내지 않는 예전 폰 앱의 /notify 도 받는다(버튼 없는 알림)."""
+        fx = self.fixtures["mac.notify.post"]
+        req = json.loads(json.dumps(fx["request"]))
+        for k in ("actions", "reply"):
+            req["body"]["json"].pop(k)
+        self._reset()
+        status, text = self._send(req)
+        self.assertEqual((status, json.loads(text)), (200, {"ok": True, "shown": True}))
+        with open(self.clipd.FAKE_NOTIFY, encoding="utf-8") as f:
+            last = json.loads(f.read().strip().splitlines()[-1])
+        self.assertEqual((last["actions"], last["reply"]), ([], False))
+        # 이상한 actions 는 버린다
+        req["body"]["json"]["actions"] = [{"index": "1", "title": "x"}, {"index": True, "title": "y"},
+                                          {"index": 4, "title": "  "}, "z", {"index": 5, "title": "남김"}]
+        req["body"]["json"]["reply"] = "yes"
+        self._send(req)
+        with open(self.clipd.FAKE_NOTIFY, encoding="utf-8") as f:
+            last = json.loads(f.read().strip().splitlines()[-1])
+        self.assertEqual((last["actions"], last["reply"]), (["남김"], False))
+        self._reset()
 
     def test_every_clipd_route_has_a_fixture(self):
         """clipd.py 에서 처리하는 경로마다 fixture 가 있어야 한다."""
