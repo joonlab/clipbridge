@@ -7,6 +7,8 @@
 #
 # 폰에서는 MediaStore 에 들어가므로 「내 파일」·갤러리에서 바로 보이고,
 # 알림을 탭하면 곧바로 열린다. adb 는 쓰지 않는다.
+# 망이 끊겨도 다시 보내면 폰이 받은 자리부터 이어 받는다(server/transfer.py, protocol/PROTOCOL.md).
+# 맥 clipd 가 떠 있어야 한다(폰이 clipd 에서 받아 간다).
 set -uo pipefail
 
 CB_DIR="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
@@ -19,38 +21,78 @@ while [ $# -gt 0 ] && [ "${1-}" = "--name" ]; do NAME="$2"; shift 2; done
 [ $# -ge 1 ] || die "보낼 파일을 지정할 것 — file2phone <파일…>"
 cb_need phone token
 
-curl -s -m 4 -H "X-ClipBridge-Token: $PHONE_TOKEN" "http://$PHONE:8788/health" >/dev/null \
+SRV="$(cd "$CB_DIR/../server" && pwd)"
+
+# 토큰은 명령 인자에 싣지 않는다. printf 는 셸 내장이라 ps·실행 기록에 남지 않고, curl 은 -H @파일 로 읽는다.
+tok_header() { printf 'X-ClipBridge-Token: %s\n' "$PHONE_TOKEN"; }
+
+curl -s -m 4 -H @<(tok_header) "http://$PHONE:8788/health" >/dev/null \
   || die "폰에 못 닿는다 — 화면을 한 번 켜 보고 ClipBridge 수신 알림이 있는지 확인"
 
-send_one() {
-  local path="$1" name="$2" mime size
+guess_mime() {
   # 확장자 우선. `file` 은 컨테이너를 보므로 apk·docx·hwpx 를 전부 zip 이라 한다.
-  mime=$(python3 -c '
-import sys, mimetypes
+  python3 -c '
+import sys, mimetypes, os
 extra = {".apk": "application/vnd.android.package-archive",
          ".hwp": "application/x-hwp", ".hwpx": "application/hwp+zip",
          ".m4a": "audio/mp4", ".heic": "image/heic", ".webp": "image/webp"}
-import os
 ext = os.path.splitext(sys.argv[1])[1].lower()
 print(extra.get(ext) or mimetypes.guess_type(sys.argv[1])[0] or "application/octet-stream")
-' "$path")
-  size=$(stat -f%z "$path")
-  # 한글·공백이 들어간 이름을 헤더로 안전하게 넘긴다(폰은 URLDecoder 로 푼다)
-  local enc
-  enc=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote_plus(sys.argv[1]))' "$name")
+' "$1"
+}
 
-  printf '%s (%s, %sMB) … ' "$name" "$mime" "$(echo "scale=1; $size/1048576" | bc)"
-  local resp
+# 예전 폰 앱(POST /fetch 가 없음)용. 끊기면 처음부터다.
+send_legacy() {
+  local path="$1" name="$2" mime="$3" enc resp
+  enc=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote_plus(sys.argv[1]))' "$name")
   resp=$(curl -s -m 600 -X POST "http://$PHONE:8788/file" \
-      -H "X-ClipBridge-Token: $PHONE_TOKEN" \
+      -H @<(tok_header) \
       -H "X-Filename: $enc" \
       -H "X-Mime: $mime" \
       -H "Content-Type: application/octet-stream" \
       --data-binary "@$path")
   case "$resp" in
-    *'"ok":true'*) echo "✅" ;;
+    *'"ok":true'*) echo "✅ (예전 방식)" ;;
     *) echo "❌ $resp"; return 1 ;;
   esac
+}
+
+# 새 방식: 파일을 내보낼 목록(outbox)에 올리고 폰에 «받아 가라»(POST /fetch)를 보낸다.
+# 폰은 맥 clipd 에서 GET /files/<id> 로 받고, 끊기면 다시 부를 때 받은 자리부터 이어 받는다.
+# 다 받으면 SHA-256 을 확인한 뒤에만 「다운로드」에 넣는다.
+send_one() {
+  local path="$1" name="$2" mime size meta id out code body try
+  mime=$(guess_mime "$path")
+  size=$(stat -f%z "$path")
+  printf '%s (%s, %sMB) … ' "$name" "$mime" "$(echo "scale=1; $size/1048576" | bc)"
+  meta=$(python3 -I "$SRV/transfer.py" offer "$path" "$name" "$mime") || { echo "❌ 내보낼 목록에 못 올림"; return 1; }
+  id=$(printf '%s' "$meta" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+  for try in 1 2 3; do
+    out=$(printf '%s' "$meta" | curl -s -m 3600 -w '\n%{http_code}' -X POST "http://$PHONE:8788/fetch" \
+        -H @<(tok_header) -H "Content-Type: application/json" --data-binary @-)
+    code="${out##*$'\n'}"; body="${out%$'\n'*}"
+    case "$code" in
+      200)
+        python3 -I "$SRV/transfer.py" withdraw "$id"
+        case "$body" in
+          *'"resumed_from":0'*|*'"resumed_from": 0'*) echo "✅" ;;
+          *) echo "✅ (끊긴 자리부터 이어 받음)" ;;
+        esac
+        return 0 ;;
+      404)
+        python3 -I "$SRV/transfer.py" withdraw "$id"
+        send_legacy "$path" "$name" "$mime"; return $? ;;
+      000|504)
+        # 망이 끊겼거나 폰이 맥에 못 닿았다. 폰에 받은 만큼은 남아 있으니 다시 부른다
+        printf '(끊김, 다시 %s) … ' "$try"; sleep 3 ;;
+      *)
+        python3 -I "$SRV/transfer.py" withdraw "$id"
+        echo "❌ HTTP $code $body"; return 1 ;;
+    esac
+  done
+  python3 -I "$SRV/transfer.py" withdraw "$id"
+  echo "❌ 세 번 다 끊겼다 — 폰과 맥의 Tailscale·clipd 를 확인한 뒤 다시 보내면 이어 받는다"
+  return 1
 }
 
 fail=0

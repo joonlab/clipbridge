@@ -17,6 +17,7 @@ URL 쿼리(?token=)는 브라우저 기록·프록시 로그·Referer 에 남으
 """
 import base64
 import http.server
+import hashlib
 import hmac
 import json
 import os
@@ -35,6 +36,7 @@ import stat
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import pairing  # noqa: E402  (같은 폴더의 server/pairing.py)
 import macnotify  # noqa: E402  (같은 폴더의 server/macnotify.py)
+import transfer  # noqa: E402  (같은 폴더의 server/transfer.py — 이어받기 파일 전송)
 
 PORT = 8787
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -88,6 +90,14 @@ LOG = os.path.join(STATE_DIR, "clipd.log")
 
 # 폰에서 보낸 파일이 떨어지는 곳.
 INBOX = CFG.get("CLIPBRIDGE_INBOX") or os.path.expanduser("~/ClipBridge-inbox")
+# 이어받기 업로드(PUT /files/<id>)의 .part 와 받은 기록. server/transfer.py
+UPLOADS = transfer.Uploads(INBOX, STATE_DIR)
+
+# 클립보드 이미지(PNG) 한 장의 상한. 폰 앱(MacApi.MAX_CLIP_IMAGE_BYTES)과 같은 값이다.
+MAX_CLIP_IMAGE_BYTES = 10 * 1024 * 1024
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+# 폰 «맥에서 열기» URL 길이 상한
+MAX_OPEN_URL = 4096
 
 # adb 가 끊겨도 앱을 폰에 넣을 수 있게, APK 를 HTTP 로 제공한다.
 # 폰 브라우저에서 http://<맥 주소>:8787/ 을 열고, 인증 창의 비밀번호 칸에 토큰을 넣는다(사용자 이름은 아무거나).
@@ -145,6 +155,8 @@ def tailscale_ip():
 FAKE_MAC = CFG.get("CLIPBRIDGE_FAKE_MAC", "") not in ("", "0")
 FAKE_CLIPBOARD = os.path.join(STATE_DIR, "fake-clipboard.txt")
 FAKE_NOTIFY = os.path.join(STATE_DIR, "fake-notify.jsonl")
+FAKE_CLIPBOARD_IMAGE = os.path.join(STATE_DIR, "fake-clipboard.png")
+FAKE_OPEN = os.path.join(STATE_DIR, "fake-open.jsonl")
 
 
 def mac_paste():
@@ -163,6 +175,61 @@ def mac_copy(text):
             f.write(text)
         return
     subprocess.run(["pbcopy"], input=text, text=True)
+
+
+def mac_copy_image(png):
+    """PNG 를 맥 클립보드에 넣는다. 다른 앱에서 붙여 넣으면 이미지로 들어간다."""
+    if FAKE_MAC:
+        with open(FAKE_CLIPBOARD_IMAGE, "wb") as f:
+            f.write(png)
+        return True
+    tmp = os.path.join(STATE_DIR, "clip-in.png")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(png)
+    try:
+        r = subprocess.run(["osascript", "-e",
+                            f"set the clipboard to (read (POSIX file {_as_str(tmp)}) as «class PNGf»)"],
+                           capture_output=True, timeout=10)
+        return r.returncode == 0
+    except Exception:   # noqa: BLE001
+        return False
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def check_open_url(raw):
+    """폰 «맥에서 열기»로 온 URL 을 검사한다. http·https 만, 공백·제어 문자 없이, 호스트가 있어야 한다.
+
+    통과하면 앞뒤 공백을 뺀 URL, 아니면 ValueError(이유). file:·javascript:·앱 스킴 등은 맥에서 열지 않는다."""
+    url = (raw or "").strip()
+    if not url:
+        raise ValueError("empty")
+    if len(url) > MAX_OPEN_URL:
+        raise ValueError("too long")
+    if any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7f for c in url):
+        raise ValueError("bad characters")
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme.lower() not in ("http", "https"):
+        raise ValueError("only http/https")
+    if not parts.hostname:
+        raise ValueError("no host")
+    return url
+
+
+def mac_open_url(url):
+    """검사를 통과한 URL 을 기본 브라우저로 연다."""
+    if FAKE_MAC:
+        with open(FAKE_OPEN, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"url": url}, ensure_ascii=False) + "\n")
+        return True
+    try:
+        return subprocess.run(["open", url], capture_output=True, timeout=10).returncode == 0
+    except Exception:   # noqa: BLE001
+        return False
 
 
 def _fake_notify(title, body, **extra):
@@ -213,6 +280,8 @@ def notify(title, body):
 
 # 폰에서 받아 pbcopy 한 텍스트. 그대로 되돌려 보내지 않기 위한 표시.
 _suppress = None
+# 폰에서 받아 맥 클립보드에 넣은 이미지의 SHA-256. 같은 이유로 되돌려 보내지 않는다.
+_suppress_image = None
 # 마지막 전송 성공 여부. 상태가 바뀔 때만 로그한다(끊겨 있으면 로그가 폭주한다).
 _phone_ok = None
 
@@ -278,6 +347,27 @@ def push_to_phone(text):
         if _phone_ok is not False:
             log(f"⚠️ 폰에 못 보냄 ({type(e).__name__}) — ClipBridge 수신 서버·Tailscale 확인")
         _phone_ok = False
+        return False, f"{type(e).__name__}: {e}"
+
+
+def push_image_to_phone(png):
+    """PNG 를 폰 클립보드에 넣는다(폰 POST /clip-image). (성공여부, 메시지)"""
+    global _phone_ok
+    if not png.startswith(PNG_MAGIC):
+        return False, "PNG 가 아님"
+    if len(png) > MAX_CLIP_IMAGE_BYTES:
+        return False, f"너무 큼 ({len(png)} > {MAX_CLIP_IMAGE_BYTES} 바이트)"
+    if not pairing.phone_target(PAIRS, PHONE_HOST, TOKEN)[0]:
+        return False, "폰 주소 없음(CLIPBRIDGE_PHONE_HOST 또는 페어링)"
+    try:
+        status, reply = phone_post("/clip-image", png, "image/png", timeout=15)
+        if status != 200:
+            raise ConnectionError(f"HTTP {status} {(reply or {}).get('error', '')}".strip())
+        _phone_ok = True
+        return True, "ok"
+    except Exception as e:   # noqa: BLE001
+        if _phone_ok is not False:
+            log(f"⚠️ 폰에 이미지를 못 보냄 ({type(e).__name__})")
         return False, f"{type(e).__name__}: {e}"
 
 
@@ -413,13 +503,53 @@ def show_mac_notification(app, title, text, pkg, key="", actions=(), reply=False
     notify(app, (f"{title} — " if title else "") + body[:150])
 
 
+# clipwatch 가 클립보드 이미지를 PNG 로 떨어뜨리는 폴더(상태 폴더 안, 700)
+CLIP_IMAGE_DIR = os.path.join(STATE_DIR, "clip-images")
+
+
+def handle_image_event(ev):
+    """clipwatch 의 이미지 이벤트 {"image": <PNG 경로>} 또는 {"image_too_big": <바이트>} 를 처리한다.
+    PNG 파일은 읽은 뒤 지운다. 내용은 로그에 남기지 않는다."""
+    global _suppress_image
+    if "image_too_big" in ev:
+        log(f"🖼 맥 클립보드 이미지가 {ev['image_too_big']} 바이트로 상한을 넘어 폰으로 보내지 않음")
+        return
+    path = ev.get("image", "")
+    # clipwatch 가 쓴 폴더 안의 파일만 읽는다
+    if os.path.dirname(os.path.realpath(path)) != os.path.realpath(CLIP_IMAGE_DIR):
+        return
+    try:
+        with open(path, "rb") as f:
+            png = f.read(MAX_CLIP_IMAGE_BYTES + 1)
+    except OSError:
+        return
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    digest = hashlib.sha256(png).hexdigest()
+    if digest == _suppress_image:          # 폰에서 방금 받은 이미지
+        _suppress_image = None
+        return
+    if not watch_enabled():
+        return
+    if ev.get("concealed"):
+        log("🔒 concealed 클립보드 이미지 — 폰으로 보내지 않음")
+        return
+    ok, msg = push_image_to_phone(png)
+    if ok:
+        log(f"← 맥 → 폰 이미지 {len(png) // 1024}KB")
+
+
 def clipboard_watcher():
     """clipwatch(Swift) 가 흘리는 변경 이벤트를 받아 폰으로 밀어 넣는다."""
     global _suppress
     while True:
         try:
             proc = subprocess.Popen(
-                [CLIPWATCH], stdout=subprocess.PIPE, text=True, bufsize=1)
+                [CLIPWATCH, "--image-dir", CLIP_IMAGE_DIR, "--max-image-bytes", str(MAX_CLIP_IMAGE_BYTES)],
+                stdout=subprocess.PIPE, text=True, bufsize=1)
         except Exception as e:
             log(f"clipwatch 기동 실패: {e} — 30초 후 재시도")
             time.sleep(30)
@@ -429,6 +559,9 @@ def clipboard_watcher():
             try:
                 ev = json.loads(line)
             except json.JSONDecodeError:
+                continue
+            if "image" in ev or "image_too_big" in ev:
+                handle_image_event(ev)
                 continue
             text = ev.get("text", "")
             if not text:
@@ -586,6 +719,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._serve_apk(route[len("/apk/"):])
         elif route in ("/", "/apk"):
             self._serve_index()
+        elif route.startswith("/files/"):
+            self._serve_file(route[len("/files/"):])
         elif route == "/clip":
             # 폰이 당겨 가는 경로: 현재 맥 클립보드를 돌려준다
             self._reply(200, {"ok": True, "text": mac_paste()})
@@ -652,6 +787,194 @@ class Handler(http.server.BaseHTTPRequestHandler):
         notify(f"{os.path.basename(dest)}", f"{mb:.1f}MB 받음")
         self._reply(200, {"ok": True, "saved": os.path.basename(dest), "bytes": written})
 
+    # ── 이어받기 파일 전송(server/transfer.py) ─────────────────────────────
+
+    def _bare(self, code, headers=None):
+        """본문 없는 응답(HEAD)."""
+        self.send_response(code)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_HEAD(self):
+        """HEAD /files/<id> — 폰이 이어 보내기 전에 맥이 가진 바이트 수를 묻는다."""
+        route = self._route()
+        if not self._authorized():
+            self._bare(403)
+            return
+        if not route.startswith("/files/"):
+            self._bare(404)
+            return
+        fid = route[len("/files/"):]
+        if not transfer.valid_id(fid):
+            self._bare(400)
+            return
+        UPLOADS.prune()
+        done = UPLOADS.received(fid)
+        if done:
+            # 이미 다 받은 파일: 다시 받지 않는다. 저장한 이름을 알려 준다
+            self._bare(200, {"Upload-Offset": str(done["bytes"]),
+                             "X-Saved": urllib.parse.quote_plus(done["saved"])})
+            return
+        have = UPLOADS.offset(fid)
+        if have is None:
+            self._bare(404)
+            return
+        self._bare(200, {"Upload-Offset": str(have)})
+
+    def do_PUT(self):
+        """PUT /files/<id> — Content-Range 의 시작이 맥이 가진 바이트 수와 같아야 이어 쓴다."""
+        route = self._route()
+        if not self._authorized():
+            self._deny()
+            return
+        if not route.startswith("/files/"):
+            self._reply(404, {"ok": False, "error": "not found"})
+            return
+        fid = route[len("/files/"):]
+        if not transfer.valid_id(fid):
+            self._reply(400, {"ok": False, "error": "bad id"})
+            return
+        try:
+            start, end, total = transfer.parse_content_range(self.headers.get("Content-Range", ""))
+            length = int(self.headers.get("Content-Length", "-1"))
+        except ValueError as e:
+            self._reply(400, {"ok": False, "error": str(e)})
+            return
+        if length != end - start + 1:
+            self._reply(400, {"ok": False, "error": "Content-Length 와 Content-Range 가 맞지 않다"})
+            return
+        if total > transfer.MAX_FILE_BYTES:
+            self._reply(413, {"ok": False, "error": "too large"})
+            return
+        name = urllib.parse.unquote_plus(self.headers.get("X-Filename", "")) or "phone-file"
+        try:
+            UPLOADS.claim(fid)
+        except transfer.Busy:
+            self._reply(409, {"ok": False, "error": "busy", "offset": UPLOADS.offset(fid) or 0})
+            return
+        try:
+            UPLOADS.prune()
+            kind, have = UPLOADS.write(fid, start, total, length, self.rfile)
+            if kind == "offset":
+                self.send_response(409)
+                body = json.dumps({"ok": False, "error": "offset mismatch", "offset": have}).encode()
+                self.send_header("Upload-Offset", str(have))
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if kind == "eof":
+                # 보내는 쪽이 끊었다. 받은 만큼은 .part 에 남아 다음 HEAD 가 알려 준다
+                log(f"{self.client_address[0]} 파일 받다 끊김 — {have}/{total} 바이트 남김")
+                return
+            if have < total:
+                self._reply(200, {"ok": True, "done": False, "offset": have, "saved": "", "sha256": ""})
+                return
+            ok, saved = UPLOADS.finish(fid, name)
+            if not ok:
+                log(f"⚠️ 파일 해시가 맞지 않아 버림 ({total} 바이트)")
+                self._reply(422, {"ok": False, "error": "sha256 mismatch"})
+                return
+            mb = total / 1024 / 1024
+            log(f"{self.client_address[0]} → 파일 {saved} ({mb:.1f}MB, 해시 확인)")
+            notify(saved, f"{mb:.1f}MB 받음")
+            self._reply(200, {"ok": True, "done": True, "offset": total, "saved": saved, "sha256": fid})
+        finally:
+            UPLOADS.release(fid)
+
+    def _serve_file(self, fid):
+        """GET /files/<id> — cli/file2phone 이 outbox 에 올린 파일을 폰이 받아 간다. Range: bytes=N- 로 이어 받는다."""
+        try:
+            meta = transfer.lookup_offer(STATE_DIR, fid)
+        except transfer.Gone:
+            self._reply(410, {"ok": False, "error": "gone"})
+            return
+        if meta is None:
+            self._reply(404, {"ok": False, "error": "not found"})
+            return
+        size = meta["size"]
+        start = 0
+        if self.headers.get("Range"):
+            try:
+                start = transfer.parse_range_start(self.headers["Range"])
+            except ValueError as e:
+                self._reply(400, {"ok": False, "error": str(e)})
+                return
+            if start >= size and size > 0:
+                self.send_response(416)
+                body = json.dumps({"ok": False, "error": "range not satisfiable"}).encode()
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+        try:
+            f = open(meta["path"], "rb")
+        except OSError:
+            self._reply(410, {"ok": False, "error": "gone"})
+            return
+        with f:
+            f.seek(start)
+            self.send_response(206 if start > 0 else 200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(size - start))
+            self.send_header("X-File-Sha256", meta["id"])
+            if start > 0:
+                self.send_header("Content-Range", f"bytes {start}-{size - 1}/{size}")
+            self.end_headers()
+            left = size - start
+            while left > 0:
+                b = f.read(min(transfer.CHUNK, left))
+                if not b:
+                    break
+                self.wfile.write(b)
+                left -= len(b)
+        log(f"{self.client_address[0]} ← 파일 {meta['name']} ({start}바이트부터)")
+
+    def _recv_clip_image(self):
+        """POST /clip-image — 폰 클립보드의 이미지(PNG)를 맥 클립보드에 넣는다."""
+        global _suppress_image
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        if n <= 0 or n > MAX_CLIP_IMAGE_BYTES:
+            self._reply(413, {"ok": False, "error": "bad length"})
+            return
+        png = self.rfile.read(n)
+        if len(png) != n:
+            self._reply(400, {"ok": False, "error": "incomplete"})
+            return
+        if not png.startswith(PNG_MAGIC):
+            self._reply(415, {"ok": False, "error": "not png"})
+            return
+        _suppress_image = hashlib.sha256(png).hexdigest()    # clipwatch 가 되쏘지 않게
+        if not mac_copy_image(png):
+            self._reply(500, {"ok": False, "error": "clipboard failed"})
+            return
+        log(f"폰 → 맥 이미지 {n // 1024}KB")
+        self._reply(200, {"ok": True, "bytes": n})
+
+    def _open_url(self):
+        """POST /open — 폰 공유 시트 «맥에서 열기». http·https URL 만 연다."""
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        if n <= 0 or n > MAX_OPEN_URL:
+            self._reply(413, {"ok": False, "error": "bad length"})
+            return
+        try:
+            url = check_open_url(self.rfile.read(n).decode("utf-8"))
+        except UnicodeDecodeError:
+            self._reply(400, {"ok": False, "error": "utf-8 decode failed"})
+            return
+        except ValueError as e:
+            self._reply(400, {"ok": False, "error": str(e)})
+            return
+        ok = mac_open_url(url)
+        # 주소는 로그에 남기지 않는다(호스트만)
+        log(f"폰 → 맥 링크 열기 {urllib.parse.urlsplit(url).hostname} {'ok' if ok else '실패'}")
+        self._reply(200 if ok else 500, {"ok": ok, "opened": ok})
+
     def _pair(self):
         """폰 페어링 확정. 토큰 없이 받는 유일한 POST 다. 일회용 코드가 맞아야 기기 토큰이 살아난다."""
         n = int(self.headers.get("Content-Length", 0) or 0)
@@ -693,6 +1016,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if self.path == "/file":
             self._recv_file()
+            return
+        if self.path == "/clip-image":
+            self._recv_clip_image()
+            return
+        if self.path == "/open":
+            self._open_url()
             return
 
         if self.path.startswith("/watch"):
@@ -831,6 +1160,7 @@ if __name__ == "__main__":
         print("⚠️ CLIPBRIDGE_PHONE_HOST 가 비어 있고 페어링한 폰도 없다 — 맥→폰 방향은 동작하지 않는다"
               " (clipbridge-pair 로 페어링할 것)", file=sys.stderr)
     os.makedirs(STATE_DIR, exist_ok=True)
+    os.makedirs(CLIP_IMAGE_DIR, mode=0o700, exist_ok=True)
 
     # 시험 모드(scripts/e2e.sh): 루프백 임의 포트, 가짜 클립보드·알림, 클립보드 감시 없음
     try:

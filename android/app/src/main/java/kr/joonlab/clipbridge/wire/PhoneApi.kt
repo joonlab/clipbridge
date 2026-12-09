@@ -84,6 +84,26 @@ object PhoneApi {
     fun notifyCommandReply(failure: String?): String =
         if (failure == null) JSONObject().put("ok", true).toString() else error(failure)
 
+    /** POST /fetch — 맥이 내보낸 파일을 받아 가라(cli/file2phone). id 는 내용의 SHA-256 */
+    data class Fetch(val id: String, val name: String, val size: Long, val mime: String)
+
+    /** 형식이 틀리면 null(400 bad request). id 는 hex 64자, size 는 0~2GB, name 은 1~255자 */
+    fun parseFetch(body: String): Fetch? {
+        val j = try { JSONObject(body) } catch (_: Exception) { return null }
+        val id = j.optString("id")
+        val name = j.optString("name").substringAfterLast('/').trim()
+        val size = (j.opt("size") as? Number)?.toLong() ?: return null
+        if (!FileTransfer.validId(id) || name.isEmpty() || name.length > 255) return null
+        if (size < 0 || size > FileTransfer.MAX_FILE_BYTES) return null
+        return Fetch(id, name, size, j.optString("mime").ifEmpty { "application/octet-stream" })
+    }
+
+    fun fetchReply(saved: String, bytes: Long, resumedFrom: Long): String =
+        JSONObject().put("ok", true).put("saved", saved).put("bytes", bytes).put("resumed_from", resumedFrom).toString()
+
+    /** POST /clip-image 의 응답. bytes 는 받은 PNG 크기 */
+    fun clipImageReply(bytes: Int): String = JSONObject().put("ok", true).put("bytes", bytes).toString()
+
     /** POST /file 의 X-Filename(URL 인코딩). 없으면 mac-file, 디코딩에 실패하면 원문 */
     fun decodeFileName(raw: String?): String {
         if (raw.isNullOrEmpty()) return "mac-file"

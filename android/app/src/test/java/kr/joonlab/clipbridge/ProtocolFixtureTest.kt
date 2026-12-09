@@ -1,9 +1,12 @@
 package kr.joonlab.clipbridge
 
 import kr.joonlab.clipbridge.notify.NotifyActions
+import kr.joonlab.clipbridge.wire.FileTransfer
 import kr.joonlab.clipbridge.wire.MacApi
 import kr.joonlab.clipbridge.wire.PhoneApi
+import kr.joonlab.clipbridge.wire.UrlPick
 import kr.joonlab.clipbridge.wire.WireRequest
+import kr.joonlab.clipbridge.wire.WireResponse
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -125,6 +128,80 @@ class ProtocolFixtureTest {
         "mac.error.forbidden" to { fx ->
             assertEquals("forbidden", MacApi.parseError(sampleBody(fx)))
         },
+        // 이어받기 파일
+        "mac.files.head" to { fx ->
+            assertRequest(fx, MacApi.filesHead(token, fileId(fx)))
+            assertEquals(15L, MacApi.uploadOffset(sampleResponse(fx)))
+            assertNull(MacApi.uploadSaved(sampleResponse(fx)))
+        },
+        "mac.files.head.none" to { fx ->
+            assertRequest(fx, MacApi.filesHead(token, fileId(fx)))
+            assertNull(MacApi.uploadOffset(sampleResponse(fx)))
+        },
+        "mac.files.put.part" to { fx ->
+            assertPut(fx)
+            val r = MacApi.parseUpload(sampleBody(fx))
+            assertTrue(r.ok); assertFalse(r.done); assertEquals(15L, r.offset)
+        },
+        "mac.files.put.done" to { fx ->
+            assertPut(fx)
+            val r = MacApi.parseUpload(sampleBody(fx))
+            assertTrue(r.done); assertEquals(fileId(fx), r.sha256)
+            assertEquals(fx.getJSONObject("effect").getJSONObject("inbox_file").getString("name"), r.saved)
+            // 표본의 id 가 정말 그 내용의 SHA-256 인지
+            val text = fx.getJSONObject("effect").getJSONObject("inbox_file").getString("text")
+            assertEquals(fileId(fx), FileTransfer.sha256Hex(text.byteInputStream(Charsets.UTF_8)).first)
+        },
+        "mac.files.put.offset" to { fx ->
+            assertPut(fx)
+            val r = MacApi.parseUpload(sampleBody(fx))
+            assertFalse(r.ok); assertEquals(15L, r.offset); assertEquals(15L, MacApi.uploadOffset(sampleResponse(fx)))
+        },
+        "mac.files.put.bad-hash" to { fx ->
+            assertPut(fx)
+            assertEquals("sha256 mismatch", MacApi.parseUpload(sampleBody(fx)).error)
+        },
+        "mac.files.get.range" to { fx ->
+            assertRequest(fx, MacApi.filesGet(token, fileId(fx), 10))
+            val h = sampleResponse(fx).headers
+            assertEquals(fileId(fx), h["x-file-sha256"])
+            assertTrue(h.getValue("content-range").startsWith("bytes 10-"))
+            val all = fx.getJSONObject("setup").getJSONObject("offer").getString("text").toByteArray(Charsets.UTF_8)
+            assertEquals(fileId(fx), FileTransfer.sha256Hex(all.inputStream()).first)
+            assertEquals(String(all.copyOfRange(10, all.size), Charsets.UTF_8), fx.getJSONObject("response").getString("text"))
+            assertEquals(MacApi.filesGet(token, fileId(fx), 0).headers.keys, setOf(MacApi.TOKEN_HEADER))
+        },
+        "mac.files.get.missing" to { fx ->
+            assertRequest(fx, MacApi.filesGet(token, fileId(fx), 0))
+            assertEquals("not found", MacApi.parseError(sampleBody(fx)))
+        },
+        // 클립보드 이미지
+        "mac.clip-image.post" to { fx ->
+            val png = bodyBytes(fx)
+            assertTrue(MacApi.isPng(png))
+            assertRequest(fx, MacApi.clipImagePost(token, png))
+            assertEquals(png.size.toLong(), MacApi.parseClipImage(sampleBody(fx)).bytes)
+        },
+        "mac.clip-image.not-png" to { fx ->
+            val body = bodyBytes(fx)
+            assertFalse(MacApi.isPng(body))
+            assertRequest(fx, MacApi.clipImagePost(token, body))
+            assertFalse(MacApi.parseClipImage(sampleBody(fx)).ok)
+        },
+        // 맥에서 열기
+        "mac.open.post" to { fx ->
+            val url = fx.req().getJSONObject("body").getString("text")
+            assertEquals(url, UrlPick.pick("표본 글 제목\n$url"))
+            assertRequest(fx, MacApi.openPost(token, url))
+            val r = MacApi.parseOpen(sampleBody(fx))
+            assertTrue(r.ok); assertTrue(r.opened)
+        },
+        "mac.open.bad-scheme" to { fx ->
+            val url = fx.req().getJSONObject("body").getString("text")
+            assertNull("앱은 http·https 가 아닌 주소를 고르지 않는다", UrlPick.pick(url))
+            assertRequest(fx, MacApi.openPost(token, url))
+            assertEquals("only http/https", MacApi.parseOpen(sampleBody(fx)).error)
+        },
     )
 
     // ── 폰 수신 서버(맥이 보내는 요청) ───────────────────────────────────────
@@ -169,6 +246,22 @@ class ProtocolFixtureTest {
         "phone.notify-dismiss.post" to { fx ->
             assertEquals(PhoneApi.NotifyCommand.Dismiss(KEY), notifyCommand(fx))
             assertNotifyReply(fx, null)
+        },
+        "phone.clip-image.post" to { fx ->
+            val png = bodyBytes(fx)
+            assertTrue(MacApi.isPng(png))
+            assertReply(fx, PhoneApi.clipImageReply(png.size))
+        },
+        "phone.fetch.post" to { fx ->
+            val f = PhoneApi.parseFetch(fx.req().getJSONObject("body").getJSONObject("json").toString())
+            val want = fx.getJSONObject("effect").getJSONObject("phone_fetch")
+            assertEquals(PhoneApi.Fetch(want.getString("id"), want.getString("name"), want.getLong("size"), want.getString("mime")), f)
+            assertReply(fx, PhoneApi.fetchReply(f!!.name, f.size, 0))
+        },
+        "phone.fetch.bad" to { fx ->
+            assertNull(PhoneApi.parseFetch(fx.req().getJSONObject("body").getJSONObject("json").toString()))
+            assertEquals(400, fx.getJSONObject("response").getInt("status"))
+            assertReply(fx, PhoneApi.error("bad request"))
         },
         "phone.notify-action.gone" to { fx ->
             assertEquals(PhoneApi.NotifyCommand.Action(KEY, 1), notifyCommand(fx))
@@ -253,6 +346,31 @@ class ProtocolFixtureTest {
             j.getBoolean("reply"))
     }
 
+    private fun fileId(fx: JSONObject): String = fx.req().getString("path").removePrefix("/files/")
+
+    private fun bodyBytes(fx: JSONObject): ByteArray {
+        val b = fx.req().getJSONObject("body")
+        return if (b.has("base64")) java.util.Base64.getDecoder().decode(b.getString("base64"))
+        else b.getString("text").toByteArray(Charsets.UTF_8)
+    }
+
+    /** PUT 표본: MacApi.filesPut 이 같은 요청을 만드는지 */
+    private fun assertPut(fx: JSONObject) {
+        val h = fx.req().getJSONObject("headers")
+        val (range, total) = h.getString("Content-Range").removePrefix("bytes ").split("/")
+        val start = range.substringBefore('-').toLong()
+        val name = java.net.URLDecoder.decode(h.getString("X-Filename"), "UTF-8")
+        assertRequest(fx, MacApi.filesPut(token, fileId(fx), name, start, total.toLong(), bodyBytes(fx)))
+    }
+
+    /** 표본 응답(상태·헤더·본문)을 WireResponse 로. 헤더 이름은 MacClient 처럼 소문자 */
+    private fun sampleResponse(fx: JSONObject): WireResponse {
+        val res = fx.getJSONObject("response")
+        val h = res.optJSONObject("headers") ?: JSONObject()
+        return WireResponse(res.getInt("status"), if (res.isNull("json")) res.optString("text") else sampleBody(fx),
+            h.keyList().associate { it.lowercase() to h.getString(it) })
+    }
+
     private fun notifyCommand(fx: JSONObject): PhoneApi.NotifyCommand? =
         PhoneApi.parseNotifyCommand(fx.req().getString("path"), fx.req().getJSONObject("body").getJSONObject("json").toString())
 
@@ -272,7 +390,8 @@ class ProtocolFixtureTest {
     /** android.jar 의 org.json 에는 keySet() 이 없어 keys() 로 모은다 */
     private fun JSONObject.keyList(): Set<String> = keys().asSequence().toSet()
     private fun JSONObject.req() = getJSONObject("request")
-    private fun JSONObject.resJson() = getJSONObject("response").getJSONObject("json")
+    private fun JSONObject.resJson(): JSONObject =
+        getJSONObject("response").let { if (it.isNull("json") || !it.has("json")) JSONObject() else it.getJSONObject("json") }
 
     /** 요청 모양(메서드·경로·헤더·본문)이 fixture 와 같은지. 헤더 이름은 대소문자를 가리지 않는다. */
     private fun assertRequest(fx: JSONObject, r: WireRequest) {
@@ -290,6 +409,8 @@ class ProtocolFixtureTest {
         val body = want.getJSONObject("body")
         val got = String(r.body ?: ByteArray(0), Charsets.UTF_8)
         when {
+            body.has("base64") -> assertTrue("body bytes", java.util.Base64.getDecoder().decode(body.getString("base64"))
+                .contentEquals(r.body ?: ByteArray(0)))
             body.has("text") -> assertEquals("body", body.getString("text"), got)
             body.has("json") -> {
                 val probs = match(body.getJSONObject("json"), JSONObject(got), "$")

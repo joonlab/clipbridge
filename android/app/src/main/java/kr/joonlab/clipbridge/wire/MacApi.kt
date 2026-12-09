@@ -12,8 +12,8 @@ class WireRequest(
     val body: ByteArray?,
 )
 
-/** 받은 응답. body 는 UTF-8 로 읽은 본문(없으면 빈 문자열). */
-class WireResponse(val status: Int, val body: String)
+/** 받은 응답. body 는 UTF-8 로 읽은 본문(없으면 빈 문자열). headers 의 이름은 소문자다. */
+class WireResponse(val status: Int, val body: String, val headers: Map<String, String> = emptyMap())
 
 /**
  * 폰 앱이 맥 clipd(기본 포트 8787)에 보내는 요청을 만들고, clipd 응답을 읽는다.
@@ -29,6 +29,14 @@ object MacApi {
 
     private const val TEXT = "text/plain; charset=utf-8"
     private const val JSON = "application/json; charset=utf-8"
+    private const val OCTET = "application/octet-stream"
+
+    /** 클립보드 이미지(PNG) 한 장의 상한. 맥 clipd 의 MAX_CLIP_IMAGE_BYTES 와 같다 */
+    const val MAX_CLIP_IMAGE_BYTES = 10 * 1024 * 1024
+    private val PNG_MAGIC = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+
+    /** PNG 서명(89 50 4E 47 0D 0A 1A 0A)으로 시작하는지 */
+    fun isPng(b: ByteArray): Boolean = b.size >= 8 && (0 until 8).all { b[it] == PNG_MAGIC[it] }
 
     // ── 요청 ──────────────────────────────────────────────────────────────
 
@@ -58,6 +66,41 @@ object MacApi {
 
     fun filePost(token: String, name: String, bytes: ByteArray): WireRequest =
         WireRequest("POST", "/file", fileHeaders(token, name), bytes)
+
+    // ── 이어받기 파일(PUT·HEAD·GET /files/<id>). id = 파일 내용의 SHA-256 소문자 hex ──
+
+    /** HEAD /files/<id> — 맥이 이미 가진 바이트 수(Upload-Offset). 받은 적 없으면 404 */
+    fun filesHead(token: String, id: String): WireRequest =
+        WireRequest("HEAD", "/files/$id", linkedMapOf(TOKEN_HEADER to token), null)
+
+    /** PUT /files/<id> 의 헤더. [start, end] 는 이번에 보내는 바이트(끝 포함), total 은 파일 전체 크기 */
+    fun filesPutHeaders(token: String, name: String, start: Long, end: Long, total: Long): Map<String, String> =
+        linkedMapOf(
+            "Content-Type" to OCTET,
+            "Content-Range" to "bytes $start-$end/$total",
+            "X-Filename" to URLEncoder.encode(name, "UTF-8"),
+            TOKEN_HEADER to token,
+        )
+
+    fun filesPut(token: String, id: String, name: String, start: Long, total: Long, bytes: ByteArray): WireRequest =
+        WireRequest("PUT", "/files/$id", filesPutHeaders(token, name, start, start + bytes.size - 1, total), bytes)
+
+    /** GET /files/<id> — 맥이 내보낸 파일. offset 이 0 보다 크면 Range 로 이어 받는다 */
+    fun filesGet(token: String, id: String, offset: Long): WireRequest {
+        val h = LinkedHashMap<String, String>()
+        if (offset > 0) h["Range"] = "bytes=$offset-"
+        h[TOKEN_HEADER] = token
+        return WireRequest("GET", "/files/$id", h, null)
+    }
+
+    /** POST /clip-image — 폰 클립보드의 이미지(PNG)를 맥 클립보드로 */
+    fun clipImagePost(token: String, png: ByteArray): WireRequest =
+        WireRequest("POST", "/clip-image", linkedMapOf("Content-Type" to "image/png", TOKEN_HEADER to token), png)
+
+    /** POST /open — 공유 시트 «맥에서 열기». 본문은 http·https URL 하나 */
+    fun openPost(token: String, url: String): WireRequest =
+        WireRequest("POST", "/open", linkedMapOf("Content-Type" to TEXT, TOKEN_HEADER to token),
+            url.toByteArray(Charsets.UTF_8))
 
     /** 맥 알림에 보일 버튼. index 는 폰 Notification.actions 에서의 위치라 맥이 그대로 돌려준다. */
     data class NoticeAction(val index: Int, val title: String)
@@ -145,6 +188,32 @@ object MacApi {
     fun parseClipText(body: String): ClipText = obj(body).let { ClipText(it.optBoolean("ok"), it.optString("text")) }
 
     fun parseClipReply(body: String): ClipReply = obj(body).let { ClipReply(it.optBoolean("ok"), it.optInt("chars", -1)) }
+
+    /** PUT /files/<id> 응답. done 이면 saved·sha256 이 차 있다. 409 면 offset 이 맥의 지금 위치 */
+    data class UploadReply(val ok: Boolean, val done: Boolean, val offset: Long, val saved: String,
+                           val sha256: String, val error: String)
+    data class ClipImageReply(val ok: Boolean, val bytes: Long)
+    data class OpenReply(val ok: Boolean, val opened: Boolean, val error: String)
+
+    fun parseUpload(body: String): UploadReply = obj(body).let {
+        UploadReply(it.optBoolean("ok"), it.optBoolean("done"), it.optLong("offset", -1), it.optString("saved"),
+            it.optString("sha256"), it.optString("error"))
+    }
+
+    /** HEAD 응답의 Upload-Offset. 없거나 숫자가 아니면 null */
+    fun uploadOffset(r: WireResponse): Long? = r.headers["upload-offset"]?.trim()?.toLongOrNull()
+
+    /** 이미 다 받은 파일이면 HEAD 가 X-Saved(URL 인코딩한 저장 이름)를 준다 */
+    fun uploadSaved(r: WireResponse): String? =
+        r.headers["x-saved"]?.let { try { java.net.URLDecoder.decode(it, "UTF-8") } catch (_: Exception) { it } }
+
+    fun parseClipImage(body: String): ClipImageReply = obj(body).let {
+        ClipImageReply(it.optBoolean("ok"), it.optLong("bytes", -1))
+    }
+
+    fun parseOpen(body: String): OpenReply = obj(body).let {
+        OpenReply(it.optBoolean("ok"), it.optBoolean("opened"), it.optString("error"))
+    }
 
     fun parseFileReply(body: String): FileReply = obj(body).let {
         FileReply(it.optBoolean("ok"), it.optString("saved"), it.optLong("bytes", -1))

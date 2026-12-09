@@ -13,6 +13,7 @@
 
 진짜 맥 클립보드·알림센터를 건드리지 않고(CLIPBRIDGE_FAKE_MAC=1), 127.0.0.1 임의 포트와 임시 폴더만 쓴다.
 """
+import base64
 import glob
 import http.server
 import importlib.util
@@ -109,6 +110,8 @@ def body_bytes(body):
         return body["text"].encode("utf-8")
     if "json" in body:
         return json.dumps(body["json"], ensure_ascii=False).encode("utf-8")
+    if "base64" in body:
+        return base64.b64decode(body["base64"])
     raise ValueError(f"모르는 body 형식: {body}")
 
 
@@ -142,7 +145,7 @@ class FakePhone:
                 body = self.rfile.read(n)
                 outer.requests.append({"method": "POST", "path": self.path,
                                        "headers": dict(self.headers.items()), "body": body})
-                text = body.decode("utf-8")
+                text = body.decode("utf-8", "replace")
                 status, payload = outer.responses.get(
                     self.path, (200, {"ok": True, "chars": len(text.encode("utf-16-le")) // 2}))
                 out = json.dumps(payload, ensure_ascii=False).encode()
@@ -195,6 +198,13 @@ class MacFixtureTest(unittest.TestCase):
             except FileNotFoundError:
                 pass
         shutil.rmtree(c.INBOX, ignore_errors=True)
+        for p in (c.FAKE_CLIPBOARD_IMAGE, c.FAKE_OPEN, c.UPLOADS.received_path):
+            try:
+                os.remove(p)
+            except FileNotFoundError:
+                pass
+        shutil.rmtree(c.transfer.outbox_dir(c.STATE_DIR), ignore_errors=True)
+        shutil.rmtree(os.path.join(self.tmp, "offered"), ignore_errors=True)
         c.PHONE_HOST = ""
         c.PHONE_PORT = 8788
 
@@ -209,6 +219,20 @@ class MacFixtureTest(unittest.TestCase):
         if s.get("phone") == "fake":
             phone = FakePhone()
             c.PHONE_HOST, c.PHONE_PORT = "127.0.0.1", phone.port
+        if "upload_part" in s:
+            # 폰이 앞서 보내다 끊긴 조각
+            part = c.UPLOADS.part_path(s["upload_part"]["id"])
+            os.makedirs(os.path.dirname(part), exist_ok=True)
+            with open(part, "wb") as f:
+                f.write(s["upload_part"]["text"].encode("utf-8"))
+        if "offer" in s:
+            # cli/file2phone 이 내보낼 목록에 올린 파일
+            folder = os.path.join(self.tmp, "offered")
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, s["offer"]["name"])
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(s["offer"]["text"])
+            c.transfer.offer(c.STATE_DIR, path)
         if "pairing" in s:
             p = s["pairing"]
             pairing = c.pairing
@@ -226,9 +250,9 @@ class MacFixtureTest(unittest.TestCase):
         r = urllib.request.Request(self.base + req["path"], data=data, method=req["method"], headers=headers)
         try:
             with urllib.request.urlopen(r, timeout=5) as resp:
-                return resp.status, resp.read().decode("utf-8")
+                return resp.status, resp.read().decode("utf-8"), dict(resp.headers.items())
         except urllib.error.HTTPError as e:
-            return e.code, e.read().decode("utf-8")
+            return e.code, e.read().decode("utf-8"), dict(e.headers.items())
 
     # ── 효과 ──────────────────────────────────────────────────────────────
 
@@ -252,6 +276,20 @@ class MacFixtureTest(unittest.TestCase):
             elif k == "phone_clip":
                 self.assertIsNotNone(phone)
                 self.assertEqual([r["body"].decode("utf-8") for r in phone.requests], [v])
+            elif k == "upload_offset":
+                self.assertEqual(c.UPLOADS.offset(v["id"]), v["offset"], "받는 중인 .part 크기")
+            elif k == "mac_clipboard_image":
+                if v is None:
+                    self.assertFalse(os.path.exists(c.FAKE_CLIPBOARD_IMAGE), "거절된 요청이 클립보드 이미지를 썼다")
+                else:
+                    with open(c.FAKE_CLIPBOARD_IMAGE, "rb") as f:
+                        self.assertEqual(f.read(), base64.b64decode(v))
+            elif k == "mac_opened":
+                if v is None:
+                    self.assertFalse(os.path.exists(c.FAKE_OPEN), "거절된 주소를 열었다")
+                else:
+                    with open(c.FAKE_OPEN, encoding="utf-8") as f:
+                        self.assertEqual(json.loads(f.read().strip().splitlines()[-1]), {"url": v})
             elif k == "device_token":
                 self.assertIsNotNone(c.PAIRS.find_by_token(v), "페어링한 기기가 저장되지 않았다")
             else:
@@ -267,11 +305,19 @@ class MacFixtureTest(unittest.TestCase):
                 self._reset()
                 phone = self._setup(fx)
                 try:
-                    status, text = self._send(fx["request"])
-                    self.assertEqual(status, fx["response"]["status"], text)
-                    got = json.loads(text)
-                    probs = match(subst(fx["response"]["json"], TOKEN), got)
-                    self.assertEqual(probs, [], f"{fx['id']} 응답이 fixture 와 다르다")
+                    status, text, headers = self._send(fx["request"])
+                    want = fx["response"]
+                    self.assertEqual(status, want["status"], text)
+                    if want.get("json") is not None:
+                        probs = match(subst(want["json"], TOKEN), json.loads(text))
+                        self.assertEqual(probs, [], f"{fx['id']} 응답이 fixture 와 다르다")
+                    elif "text" in want:
+                        self.assertEqual(text, want["text"])
+                    else:
+                        self.assertEqual(text, "", "본문이 없어야 한다")
+                    got_h = {k.lower(): v for k, v in headers.items()}
+                    for k, v in want.get("headers", {}).items():
+                        self.assertEqual(got_h.get(k.lower()), v, f"응답 헤더 {k}")
                     self._check_effect(fx, phone)
                 finally:
                     if phone:
@@ -297,6 +343,31 @@ class MacFixtureTest(unittest.TestCase):
             sent = {k.lower(): v for k, v in got["headers"].items()}
             for k, v in subst(req["headers"], TOKEN).items():
                 self.assertEqual(sent.get(k.lower()), v, f"헤더 {k}")
+        finally:
+            phone.close()
+            self._reset()
+
+    def test_push_image_matches_phone_clip_image_fixture(self):
+        """clipd → 폰 POST /clip-image 의 모양이 phone.clip-image.post 와 같다."""
+        fx = self.fixtures["phone.clip-image.post"]
+        req = fx["request"]
+        self._reset()
+        phone = FakePhone({"/clip-image": (200, {"ok": True, "bytes": len(body_bytes(req["body"]))})})
+        c = self.clipd
+        c.PHONE_HOST, c.PHONE_PORT = "127.0.0.1", phone.port
+        try:
+            ok, msg = c.push_image_to_phone(body_bytes(req["body"]))
+            self.assertTrue(ok, msg)
+            got = phone.requests[0]
+            self.assertEqual((got["method"], got["path"], got["body"]),
+                             (req["method"], req["path"], body_bytes(req["body"])))
+            sent = {k.lower(): v for k, v in got["headers"].items()}
+            for k, v in subst(req["headers"], TOKEN).items():
+                self.assertEqual(sent.get(k.lower()), v, f"헤더 {k}")
+            # PNG 가 아니거나 상한을 넘으면 보내지 않는다
+            self.assertFalse(c.push_image_to_phone(b"GIF89a....")[0])
+            self.assertFalse(c.push_image_to_phone(c.PNG_MAGIC + b"\0" * c.MAX_CLIP_IMAGE_BYTES)[0])
+            self.assertEqual(len(phone.requests), 1)
         finally:
             phone.close()
             self._reset()
@@ -334,7 +405,7 @@ class MacFixtureTest(unittest.TestCase):
                 c.PHONE_HOST, c.PHONE_PORT = "127.0.0.1", phone.port
                 c.ALERTS = macnotify.AlertCenter(alerter, on_result, c.log)
                 try:
-                    status, text = self._send(show)
+                    status, text, _ = self._send(show)
                     self.assertEqual(status, 200, text)
                     self.assertTrue(done.wait(5), "alerter 결과가 폰으로 가지 않았다")
                     self.assertEqual(len(phone.requests), 1)
@@ -366,10 +437,10 @@ class MacFixtureTest(unittest.TestCase):
         results = []
         c.ALERTS = macnotify.AlertCenter(alerter, lambda k, r: results.append(r), c.log)
         try:
-            status, _ = self._send(self.fixtures["mac.notify.post.actions"]["request"])
+            status, _, _ = self._send(self.fixtures["mac.notify.post.actions"]["request"])
             self.assertEqual(status, 200)
             self.assertEqual(c.ALERTS.count(), 1)
-            status, text = self._send(self.fixtures["mac.notify-removed.post"]["request"])
+            status, text, _ = self._send(self.fixtures["mac.notify-removed.post"]["request"])
             self.assertEqual((status, json.loads(text)), (200, {"ok": True, "closed": True}))
             self.assertEqual(c.ALERTS.count(), 0)
             with open(os.path.join(folder, "calls.log"), encoding="utf-8") as f:
@@ -386,7 +457,7 @@ class MacFixtureTest(unittest.TestCase):
         for k in ("actions", "reply"):
             req["body"]["json"].pop(k)
         self._reset()
-        status, text = self._send(req)
+        status, text, _ = self._send(req)
         self.assertEqual((status, json.loads(text)), (200, {"ok": True, "shown": True}))
         with open(self.clipd.FAKE_NOTIFY, encoding="utf-8") as f:
             last = json.loads(f.read().strip().splitlines()[-1])
@@ -430,17 +501,42 @@ class PhoneFixtureShapeTest(unittest.TestCase):
                 self.assertIn(fx["client"], allowed_client)
                 self.assertTrue(fx["id"].startswith(fx["server"] + "."), "id 는 server 이름으로 시작한다")
                 self.assertTrue(os.path.exists(os.path.join(FIXTURES, fx["id"] + ".json")), "파일 이름 = id")
-                self.assertIn(fx["request"]["method"], {"GET", "POST"})
+                self.assertIn(fx["request"]["method"], {"GET", "POST", "HEAD", "PUT"})
                 self.assertTrue(fx["request"]["path"].startswith("/"))
-                self.assertIsInstance(fx["response"]["status"], int)
-                self.assertIsInstance(fx["response"]["json"], dict)
-                self.assertIn("ok", fx["response"]["json"])
+                res = fx["response"]
+                self.assertIsInstance(res["status"], int)
+                if fx["request"]["method"] == "HEAD":
+                    self.assertIsNone(res["json"], "HEAD 응답에는 본문이 없다")
+                elif "text" in res:
+                    self.assertNotIn("json", res, "본문은 json 또는 text 중 하나")
+                else:
+                    self.assertIsInstance(res["json"], dict)
+                    self.assertIn("ok", res["json"])
+                self.assertIsInstance(res.get("headers", {}), dict)
 
     def test_file2phone_name_encoding(self):
         """cli/file2phone 은 quote_plus 로 이름을 싣는다. 폰은 URLDecoder 로 푼다."""
         fx = self.fixtures["phone.file.post"]
         name = fx["effect"]["phone_file_name"]
         self.assertEqual(fx["request"]["headers"]["X-Filename"], urllib.parse.quote_plus(name))
+
+    def test_file2phone_fetch_body(self):
+        """cli/file2phone 은 `transfer.py offer` 가 찍은 JSON 한 줄을 그대로 폰 POST /fetch 본문으로 보낸다."""
+        import subprocess
+        import sys
+        fx = self.fixtures["phone.fetch.post"]
+        want = fx["request"]["body"]["json"]
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "src.bin")
+            with open(src, "wb") as f:
+                f.write(self.fixtures["mac.files.get.range"]["setup"]["offer"]["text"].encode("utf-8"))
+            env = dict(os.environ, CLIPBRIDGE_STATE_DIR=os.path.join(tmp, "state"))
+            out = subprocess.run([sys.executable, "-B", os.path.join(SERVER, "transfer.py"), "offer", src,
+                                  want["name"], want["mime"]], env=env, capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(out.stdout), want)
+            self.assertEqual(fx["effect"]["phone_fetch"], want)
+            meta = os.path.join(tmp, "state", "outbox", want["id"] + ".json")
+            self.assertEqual(os.stat(meta).st_mode & 0o777, 0o600)
 
     def test_phone_sms_body(self):
         """cli/phone-sms 는 json.dumps({"to", "text"}) 를 보낸다."""

@@ -1,0 +1,27 @@
+{
+  "id": "mac.open.bad-scheme",
+  "about": "http·https 가 아닌 주소는 열지 않는다",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/open",
+    "headers": {
+      "Content-Type": "text/plain; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "text": "file:///etc/hosts"
+    }
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "ok": false,
+      "error": "only http/https"
+    }
+  },
+  "effect": {
+    "mac_opened": null
+  }
+}

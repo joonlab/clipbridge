@@ -28,7 +28,8 @@ class MacClient(private val base: String) {
     }
 
     /**
-     * 큰 본문을 메모리에 다 올리지 않고 흘려 보낸다(POST /file). length 를 모르면 -1(청크 전송).
+     * 큰 본문을 메모리에 다 올리지 않고 흘려 보낸다(POST /file, PUT /files/<id>). length 를 모르면 -1(청크 전송).
+     * input 은 닫지 않는다(부르는 쪽이 닫는다).
      */
     fun sendStream(
         method: String,
@@ -50,18 +51,48 @@ class MacClient(private val base: String) {
         }
     }
 
+    /**
+     * 본문을 흘려 받는다(GET /files/<id>). 성공(2xx)이면 onBody 에 본문 스트림을 넘기고 그 결과를 돌려준다.
+     * 실패면 onBody 를 부르지 않고 오류 본문을 담은 응답을 Failure 로 돌려준다.
+     */
+    fun <T> receive(
+        req: WireRequest,
+        connectMs: Int = 10_000,
+        readMs: Int = 60_000,
+        onBody: (WireResponse, InputStream) -> T,
+    ): Received<T> {
+        val c = open(req.method, req.path, req.headers, connectMs, readMs)
+        try {
+            val code = c.responseCode
+            if (code !in 200..299) return Received.Failure(read(c))
+            val head = WireResponse(code, "", headersOf(c))
+            return Received.Ok(c.inputStream.use { onBody(head, it) })
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    sealed class Received<out T> {
+        data class Ok<T>(val value: T) : Received<T>()
+        data class Failure(val response: WireResponse) : Received<Nothing>()
+    }
+
     private fun open(method: String, path: String, headers: Map<String, String>, connectMs: Int, readMs: Int) =
         (URL(base + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = connectMs
             readTimeout = readMs
+            useCaches = false
             for ((k, v) in headers) setRequestProperty(k, v)
         }
 
     private fun read(c: HttpURLConnection): WireResponse {
         val code = c.responseCode
         val stream = if (code < 400) c.inputStream else c.errorStream
-        val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-        return WireResponse(code, text)
+        val text = if (c.requestMethod == "HEAD") "" else stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+        return WireResponse(code, text, headersOf(c))
     }
+
+    private fun headersOf(c: HttpURLConnection): Map<String, String> =
+        c.headerFields.filterKeys { it != null }.mapNotNull { (k, v) -> v.lastOrNull()?.let { k.lowercase() to it } }.toMap()
 }

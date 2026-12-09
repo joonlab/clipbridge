@@ -5,6 +5,9 @@
 //   2) 타입 목록을 볼 수 있다 → 비밀번호 관리자가 붙이는 concealed 플래그를 걸러낸다.
 //      pbpaste 로는 이 구분이 불가능하다. 자동 동기화에서 이건 안전장치다.
 //
+// 이미지: --image-dir 를 주면 글이 없고 이미지만 있는 클립보드를 PNG 파일로 쓰고 경로를 흘린다.
+//   {"n":…,"concealed":…,"image":"<경로>","image_bytes":…}, 상한을 넘으면 {"n":…,"image_too_big":<바이트>}
+//
 // 빌드: swiftc -O -o clipwatch clipwatch.swift
 
 import AppKit
@@ -19,13 +22,48 @@ let concealedTypes: Set<String> = [
 struct Event: Codable {
     let n: Int
     let concealed: Bool
-    let text: String
+    var text: String? = nil
+    /// 클립보드 이미지를 PNG 로 쓴 경로(--image-dir 안). clipd 가 읽고 지운다
+    var image: String? = nil
+    var image_bytes: Int? = nil
+    /// PNG 가 --max-image-bytes 를 넘었을 때 그 크기. 파일은 쓰지 않는다
+    var image_too_big: Int? = nil
+}
+
+// 인자: --image-dir <폴더> --max-image-bytes <바이트>. 폴더를 주지 않으면 글만 본다(예전 동작).
+var imageDir: String? = nil
+var maxImageBytes = 10 * 1024 * 1024
+do {
+    var args = CommandLine.arguments.dropFirst().makeIterator()
+    while let a = args.next() {
+        switch a {
+        case "--image-dir": imageDir = args.next()
+        case "--max-image-bytes": maxImageBytes = Int(args.next() ?? "") ?? maxImageBytes
+        default: break
+        }
+    }
 }
 
 let pb = NSPasteboard.general
 var last = pb.changeCount
 let encoder = JSONEncoder()
 encoder.outputFormatting = []
+
+func emit(_ ev: Event) {
+    if let data = try? encoder.encode(ev), let line = String(data: data, encoding: .utf8) {
+        print(line)
+        fflush(stdout)
+    }
+}
+
+/// 클립보드의 이미지를 PNG 로. PNG 가 있으면 그대로, TIFF 만 있으면(스크린샷·미리보기 복사) PNG 로 바꾼다
+func clipboardPNG() -> Data? {
+    if let png = pb.data(forType: .png) { return png }
+    if let tiff = pb.data(forType: .tiff), let rep = NSBitmapImageRep(data: tiff) {
+        return rep.representation(using: .png, properties: [:])
+    }
+    return nil
+}
 
 // 시작 시점의 클립보드는 보내지 않는다 — 기동만으로 폰이 덮이면 놀란다.
 while true {
@@ -36,10 +74,17 @@ while true {
         let concealed = !types.isDisjoint(with: concealedTypes)
         let text = pb.string(forType: .string) ?? ""
         if !text.isEmpty {
-            let ev = Event(n: now, concealed: concealed, text: text)
-            if let data = try? encoder.encode(ev), let line = String(data: data, encoding: .utf8) {
-                print(line)
-                fflush(stdout)
+            emit(Event(n: now, concealed: concealed, text: text))
+        } else if let dir = imageDir, let png = clipboardPNG() {
+            if png.count > maxImageBytes {
+                emit(Event(n: now, concealed: concealed, image_too_big: png.count))
+            } else {
+                let path = (dir as NSString).appendingPathComponent("clip-\(now).png")
+                let url = URL(fileURLWithPath: path)
+                if (try? png.write(to: url, options: [.atomic])) != nil {
+                    try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+                    emit(Event(n: now, concealed: concealed, image: path, image_bytes: png.count))
+                }
             }
         }
     }

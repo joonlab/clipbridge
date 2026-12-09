@@ -1,0 +1,29 @@
+{
+  "id": "phone.fetch.bad",
+  "about": "id 가 SHA-256 hex 가 아니면 400",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/fetch",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "id": "../../etc",
+        "name": "x",
+        "size": 1,
+        "mime": "text/plain"
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "ok": false,
+      "error": "bad request"
+    }
+  }
+}

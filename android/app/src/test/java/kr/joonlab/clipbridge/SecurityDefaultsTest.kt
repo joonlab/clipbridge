@@ -29,6 +29,7 @@ class SecurityDefaultsTest {
     private val exportedAllowlist = mapOf(
         ".MainActivity" to "실행 아이콘(LAUNCHER)",
         ".ShareActivity" to "공유 시트·텍스트 선택 메뉴에서 받는다",
+        ".OpenOnMac" to "공유 시트 «맥에서 열기»(ShareActivity 의 별칭, http·https 만 연다)",
         ".BootReceiver" to "부팅·앱 교체 방송을 받아 서비스를 띄우기만 한다",
     )
 

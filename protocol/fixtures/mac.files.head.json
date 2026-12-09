@@ -1,0 +1,27 @@
+{
+  "id": "mac.files.head",
+  "about": "이어 보내기 전에 맥이 가진 바이트 수를 묻는다(Upload-Offset)",
+  "server": "mac",
+  "client": "phone-app",
+  "setup": {
+    "upload_part": {
+      "id": "57faffba3e95c4143a03f667cfa07fe148b6ef99949fedbab2e43f63300e2282",
+      "text": "resume-fixture "
+    }
+  },
+  "request": {
+    "method": "HEAD",
+    "path": "/files/57faffba3e95c4143a03f667cfa07fe148b6ef99949fedbab2e43f63300e2282",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": null,
+    "headers": {
+      "Upload-Offset": "15"
+    }
+  }
+}

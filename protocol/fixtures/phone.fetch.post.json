@@ -1,0 +1,39 @@
+{
+  "id": "phone.fetch.post",
+  "about": "맥이 내보낸 파일을 폰이 받아 가게 한다(cli/file2phone). 폰은 GET /files/<id> 로 이어 받는다",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/fetch",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "id": "4e2dfe65a0be395bf0f88cb3c01d428028903ba2d9232ba887ab2fdd8b8fb02e",
+        "name": "맥에서 보낸 표본.txt",
+        "size": 45,
+        "mime": "text/plain"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "saved": "<string>",
+      "bytes": "<int>",
+      "resumed_from": "<int>"
+    }
+  },
+  "effect": {
+    "phone_fetch": {
+      "id": "4e2dfe65a0be395bf0f88cb3c01d428028903ba2d9232ba887ab2fdd8b8fb02e",
+      "name": "맥에서 보낸 표본.txt",
+      "size": 45,
+      "mime": "text/plain"
+    }
+  }
+}

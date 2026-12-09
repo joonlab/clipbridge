@@ -55,6 +55,16 @@ class ShareActivity : ComponentActivity() {
         if (!hasFocus || handled) return
         handled = true
 
+        // 공유 시트 «맥에서 열기»(activity-alias .OpenOnMac): 글 안의 http·https 주소를 맥 브라우저로 연다
+        if (intent.component?.className?.endsWith(".OpenOnMac") == true) {
+            val url = kr.joonlab.clipbridge.wire.UrlPick.pick(
+                intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
+            if (url == null) state.value = SendState.Failed("열 주소가 없어요",
+                "http 나 https 로 시작하는 주소만 맥에서 열 수 있어요.", null, null, tone = SendState.Tone.Warn)
+            else openOnMac(url)
+            return
+        }
+
         val uris = extractUris(intent)
         if (uris.isNotEmpty()) {
             sendFiles(uris)
@@ -69,6 +79,48 @@ class ShareActivity : ComponentActivity() {
                 if (intent.action == ACTION_SEND_CLIPBOARD) "먼저 보낼 글을 복사한 뒤 타일을 눌러 주세요." else "공유한 앱이 글을 넘겨주지 않았어요.",
                 null, null, tone = SendState.Tone.Warn)
             is Clip.Text -> sendText(t.s)
+            is Clip.Image -> sendImage(t.png)
+            is Clip.ImageFailed -> state.value = SendState.Failed("클립보드 이미지를 보내지 못했어요",
+                if (t.why == "too big") "이미지가 너무 커요. 맥으로 보낼 수 있는 크기는 ${Words.size(MacApi.MAX_CLIP_IMAGE_BYTES.toLong())}까지예요."
+                else "이미지를 읽지 못했어요(${t.why}). 사진 앱에서 공유 «맥으로 보내기»로 보내 보세요.", null, null)
+        }
+    }
+
+    // ── 클립보드 이미지 ─────────────────────────────────────────────────
+
+    private fun sendImage(png: ByteArray) {
+        state.value = SendState.Sending("이미지를 맥 클립보드로", Words.size(png.size.toLong()), null)
+        thread {
+            val err = try {
+                val r = MacClient(Config.MAC_BASE).send(MacApi.clipImagePost(Config.TOKEN, png), TIMEOUT_MS, 30_000)
+                if (r.status == 200) null else "HTTP ${r.status}"
+            } catch (e: Exception) { e.javaClass.simpleName }
+            runOnUiThread {
+                if (err == null) done("맥 클립보드에 이미지를 넣었어요", Words.size(png.size.toLong()))
+                else {
+                    val (title, hint) = Words.netCause(err)
+                    fail(SendState.Failed(title, hint, err, retry = { sendImage(png) }))
+                }
+            }
+        }
+    }
+
+    // ── 맥에서 열기 ─────────────────────────────────────────────────────
+
+    private fun openOnMac(url: String) {
+        state.value = SendState.Sending("맥에서 여는 중", url.take(80), null)
+        thread {
+            val err = try {
+                val r = MacClient(Config.MAC_BASE).send(MacApi.openPost(Config.TOKEN, url), TIMEOUT_MS, TIMEOUT_MS)
+                if (r.status == 200) null else "HTTP ${r.status}"
+            } catch (e: Exception) { e.javaClass.simpleName }
+            runOnUiThread {
+                if (err == null) done("맥에서 열었어요", url.take(60))
+                else {
+                    val (title, hint) = Words.netCause(err)
+                    fail(SendState.Failed(title, hint, err, retry = { openOnMac(url) }))
+                }
+            }
         }
     }
 
@@ -154,6 +206,8 @@ class ShareActivity : ComponentActivity() {
 
     private sealed interface Clip {
         data class Text(val s: String) : Clip
+        class Image(val png: ByteArray) : Clip
+        data class ImageFailed(val why: String) : Clip
         data object Empty : Clip
         data object Denied : Clip
     }
@@ -178,6 +232,12 @@ class ShareActivity : ComponentActivity() {
     private fun readClipboard(): Clip = try {
         val cm = getSystemService(android.content.ClipboardManager::class.java)
         val clip = cm.primaryClip
+        // 이미지가 들어 있으면 PNG 로 보낸다(스크린샷·사진 앱의 «복사»)
+        when (val img = ClipImage.read(this, clip)) {
+            is ClipImage.Read.Png -> return Clip.Image(img.bytes)
+            is ClipImage.Read.Failed -> return Clip.ImageFailed(img.why)
+            ClipImage.Read.NotImage -> {}
+        }
         val s = if (clip == null || clip.itemCount == 0) null else clip.getItemAt(0).coerceToText(this).toString()
         if (s.isNullOrEmpty()) Clip.Empty else Clip.Text(s)
     } catch (e: SecurityException) {

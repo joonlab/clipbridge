@@ -1,0 +1,35 @@
+{
+  "id": "mac.files.put.part",
+  "about": "첫 조각. 아직 다 오지 않았으면 done=false 와 지금 위치를 준다",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "PUT",
+    "path": "/files/57faffba3e95c4143a03f667cfa07fe148b6ef99949fedbab2e43f63300e2282",
+    "headers": {
+      "Content-Type": "application/octet-stream",
+      "Content-Range": "bytes 0-14/53",
+      "X-Filename": "%EC%9D%B4%EC%96%B4%EB%B0%9B%EA%B8%B0+%ED%91%9C%EB%B3%B8.txt",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "text": "resume-fixture "
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "done": false,
+      "offset": 15,
+      "saved": "",
+      "sha256": ""
+    }
+  },
+  "effect": {
+    "upload_offset": {
+      "id": "57faffba3e95c4143a03f667cfa07fe148b6ef99949fedbab2e43f63300e2282",
+      "offset": 15
+    }
+  }
+}

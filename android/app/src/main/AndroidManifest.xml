@@ -96,6 +96,31 @@
             </intent-filter>
         </activity>
 
+        <!-- 공유 시트 «맥에서 열기»: 글 안의 http·https 주소를 맥 기본 브라우저로 연다(ShareActivity 가 처리) -->
+        <activity-alias
+            android:name=".OpenOnMac"
+            android:targetActivity=".ShareActivity"
+            android:exported="true"
+            android:label="맥에서 열기">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 맥에서 받은 클립보드 이미지를 content:// 로 내준다(ClipImage). exported=false 라 다른 앱은
+             클립보드에 들어간 주소에 한해 잠깐 받은 읽기 권한으로만 연다 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- 맥 → 폰 클립보드 주입. 쓰기는 포커스 제약을 안 받는다(2026-09-21 실측)
              exported=false: 이 방송을 보내는 곳이 없다(맥 CLI·clipd 는 수신 서버 POST /clip 을 쓴다).
              열어 두면 같은 폰의 다른 앱이 클립보드를 덮어쓸 수 있어 닫았다. -->

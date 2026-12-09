@@ -17,6 +17,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import kr.joonlab.clipbridge.wire.MacApi
 import kr.joonlab.clipbridge.wire.PhoneApi
 import java.io.BufferedInputStream
 import java.io.OutputStream
@@ -292,6 +293,50 @@ class ClipServerService : Service() {
                             }
                         }
 
+                        // 맥 클립보드의 이미지(PNG). FileProvider 주소로 폰 클립보드에 넣는다
+                        "/clip-image" -> {
+                            if (len <= 0 || len > MacApi.MAX_CLIP_IMAGE_BYTES) {
+                                reply(out, 413, PhoneApi.error("bad length"))
+                                return@use
+                            }
+                            val png = readBody(input, len.toInt())
+                            if (png.size.toLong() != len) {
+                                reply(out, 400, PhoneApi.error("incomplete"))
+                                return@use
+                            }
+                            if (!MacApi.isPng(png)) {
+                                reply(out, 415, PhoneApi.error("not png"))
+                                return@use
+                            }
+                            val ok = ClipImage.put(applicationContext, png)
+                            if (ok) {
+                                lastReceived = "🖼 이미지 ${png.size / 1024}KB"
+                                notifyState()
+                            }
+                            reply(out, if (ok) 200 else 500,
+                                if (ok) PhoneApi.clipImageReply(png.size) else PhoneApi.error("clipboard failed"))
+                        }
+
+                        // 맥이 내보낸 파일을 받아 간다(cli/file2phone). 끊기면 맥이 다시 부르고, 받은 자리부터 이어 받는다
+                        "/fetch" -> {
+                            if (len <= 0 || len > MAX_BYTES) {
+                                reply(out, 413, PhoneApi.error("bad length"))
+                                return@use
+                            }
+                            val f = PhoneApi.parseFetch(String(readBody(input, len.toInt()), Charsets.UTF_8))
+                            if (f == null) {
+                                reply(out, 400, PhoneApi.error("bad request"))
+                                return@use
+                            }
+                            // 오래 걸릴 수 있다. 응답은 다 받은 뒤에 간다(맥 CLI 가 기다린다)
+                            val (status, json) = PhoneFetch.run(applicationContext, f)
+                            if (status == 200) {
+                                lastReceived = "📎 ${f.name}"
+                                notifyState()
+                            }
+                            reply(out, status, json)
+                        }
+
                         // 맥 알림에서 한 답장·버튼·닫기(clipd 가 alerter 결과를 읽고 보낸다)
                         "/notify/reply", "/notify/action", "/notify/dismiss" -> {
                             if (len <= 0 || len > MAX_BYTES) {
@@ -340,6 +385,18 @@ class ClipServerService : Service() {
                 }
             }
         }
+    }
+
+    /** 본문을 n 바이트까지 읽는다. 연결이 먼저 끝나면 받은 만큼만 */
+    private fun readBody(input: BufferedInputStream, n: Int): ByteArray {
+        val buf = ByteArray(n)
+        var read = 0
+        while (read < n) {
+            val r = input.read(buf, read, n - read)
+            if (r < 0) break
+            read += r
+        }
+        return if (read == n) buf else buf.copyOf(read)
     }
 
     /** 요청줄 + 헤더만 읽는다(바디는 남겨둔다). 헤더 키는 소문자로 정규화. */

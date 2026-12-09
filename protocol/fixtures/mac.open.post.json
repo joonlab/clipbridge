@@ -1,0 +1,27 @@
+{
+  "id": "mac.open.post",
+  "about": "폰 공유 시트 «맥에서 열기». 맥 기본 브라우저로 연다",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/open",
+    "headers": {
+      "Content-Type": "text/plain; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "text": "https://example.com/clipbridge-open?q=1&r=2"
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "opened": true
+    }
+  },
+  "effect": {
+    "mac_opened": "https://example.com/clipbridge-open?q=1&r=2"
+  }
+}
