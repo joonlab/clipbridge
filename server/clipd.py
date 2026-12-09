@@ -176,6 +176,7 @@ NOTIFY_DEFAULT_DENY = [
     "com.samsung.android.lool",          # 디바이스 케어
     "com.sec.android.daemonapp",         # 날씨 위젯
     "com.google.android.gms",            # Play 서비스
+    "android",                           # 시스템(USB 디버깅 연결 등)
 ]
 
 
