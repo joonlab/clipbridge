@@ -90,6 +90,8 @@ flowchart LR
 android/      폰 앱 (Kotlin + Jetpack Compose, minSdk 30 · compileSdk 36)
 server/       clipd.py · clipwatch.swift · install-launchd.sh
 cli/          명령들 + clipbridge-env.sh(공통 설정) · lib-device.sh(무선 adb 연결) · install.sh
+protocol/     PROTOCOL.md(엔드포인트·헤더·JSON 형식) · fixtures/(요청·응답 표본, 맥·폰 테스트가 같이 읽음)
+scripts/      e2e.sh — 시험용 clipd 와 폰 앱 코드(JVM)로 주고받는 E2E
 skills/       foldphone — Claude Code 스킬
 docs/         목업 HTML(docs/mockups) · 이미지(docs/images)
 ```
@@ -196,6 +198,16 @@ python3 -B -m unittest discover -s server/tests -v    # clipd 를 127.0.0.1 임�
 - `PairUriTest`(JVM): 페어링 URI 인코딩/디코딩, 잘못된 주소·코드·토큰 거부, 빌드 설정에 토큰 주입이 다시 생기지 않는지.
 - `server/tests/test_pairing.py`: URI 인코딩/디코딩(폰 앱과 같은 예시 문자열), 코드 만료, 잘못된 코드·토큰 거부, 5회 잠금, `POST /pair` 확정 전후의 토큰 인증.
 - `server/tests/test_clipd.py`: 쿼리 토큰 거부, 헤더 토큰 통과, Basic 인증, `/health` 응답 범위, 바인딩 주소 고르기를 확인합니다. `CLIPBRIDGE_FAKE_MAC=1` 로 띄우므로 맥 클립보드와 알림센터를 건드리지 않습니다.
+
+### 프로토콜 계약 테스트와 E2E
+
+맥과 폰이 주고받는 형식은 [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md) 에 적었고, 엔드포인트마다 요청·응답 표본을 `protocol/fixtures/` 에 두었습니다. 맥 쪽 `server/tests/test_protocol_fixtures.py` 와 폰 쪽 `ProtocolFixtureTest`(JVM)가 같은 표본을 읽어 각자의 코드로 맞춥니다. 위 두 명령에 함께 들어 있습니다. 엔드포인트를 바꾸면 같은 커밋에 표본도 고칩니다(PROTOCOL.md 8절).
+
+```bash
+scripts/e2e.sh      # 시험용 clipd(127.0.0.1 임의 포트, 가짜 클립보드)와 폰 앱 코드로 페어링·클립보드·파일·알림을 주고받는다
+```
+
+`e2e.sh` 는 임시 폴더만 쓰고 끝나면 서버를 끄고 지웁니다. 실행 중인 `clipd`(8787)와 진짜 맥 클립보드는 건드리지 않습니다. 맥 → 폰 방향은 폰 서버가 Android 서비스라 E2E 에 넣지 못했고, 표본 테스트로만 확인합니다.
 
 ## 알려진 한계
 
