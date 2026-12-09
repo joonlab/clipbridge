@@ -60,6 +60,8 @@ class HomeModel(ctx: Context) {
             try {
                 val c = (URL("$MAC_BASE/health").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 5000; readTimeout = 5000
+                    // 맥 이름(host)은 토큰이 맞을 때만 온다
+                    setRequestProperty(kr.joonlab.clipbridge.Config.TOKEN_HEADER, kr.joonlab.clipbridge.Config.TOKEN)
                 }
                 val code = c.responseCode
                 val body = if (code == 200) c.inputStream.bufferedReader().use { it.readText() } else ""

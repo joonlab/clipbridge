@@ -19,7 +19,7 @@ while [ $# -gt 0 ] && [ "${1-}" = "--name" ]; do NAME="$2"; shift 2; done
 [ $# -ge 1 ] || die "보낼 파일을 지정할 것 — file2phone <파일…>"
 cb_need phone token
 
-curl -s -m 4 "http://$PHONE:8788/health" >/dev/null \
+curl -s -m 4 -H "X-ClipBridge-Token: $TOKEN" "http://$PHONE:8788/health" >/dev/null \
   || die "폰에 못 닿는다 — 화면을 한 번 켜 보고 ClipBridge 수신 알림이 있는지 확인"
 
 send_one() {

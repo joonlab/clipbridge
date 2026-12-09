@@ -38,7 +38,7 @@ case "$cmd" in
     YES=0; [ "${1-}" = "-y" ] && { YES=1; shift; }
     [ $# -ge 2 ] || die "사용법: phone-sms send [-y] <번호> <내용>"
     to="$1"; shift; text="$*"
-    h=$(curl -s -m 5 "http://$PHONE:8788/health") || die "폰에 못 닿는다"
+    h=$(curl -s -m 5 -H "X-ClipBridge-Token: $TOKEN" "http://$PHONE:8788/health") || die "폰에 못 닿는다"
     case "$h" in *'"canSendSms":true'*) ;; *) die "폰에 SEND_SMS 권한이 없다" ;; esac
     if [ "$YES" -eq 0 ]; then
       # 문자는 회수가 안 된다 — 기본은 반드시 묻는다

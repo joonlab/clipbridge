@@ -34,9 +34,9 @@
 | `GET /clip` | 맥 클립보드 읽기 |
 | `GET·POST /notify-filter`, `GET /notify-stats` | 앱별 알림 필터 |
 | `GET /apk/<키>?token=` | **adb 없이 앱 설치** — 폰 브라우저로 받는다 |
-| `GET /health` | 상태 |
+| `GET /health` | 토큰 없이는 `{"ok":true}` 만. 토큰이 맞으면 맥 이름(`host`)도 준다 |
 
-**폰 `ClipBridge` (:8788, Tailscale 주소에만 바인딩, `X-ClipBridge-Token` 필요)**
+**폰 `ClipBridge` (:8788, Tailscale 주소에만 바인딩, `GET /health` 외에는 `X-ClipBridge-Token` 필요. Tailscale 주소가 없으면 열지 않고 기다린다)**
 
 | | 용도 |
 |---|---|
@@ -44,7 +44,7 @@
 | `POST /file` | → 폰 「다운로드」 (MediaStore, 권한 불필요) + 알림 |
 | `POST /open` | 링크 열기 (BAL 막히면 고우선 알림으로 폴백) |
 | `POST /sms` · `GET /sms?limit=&q=&with=` | 문자 발송 / 읽기 |
-| `GET /health` | 기기명 · 바인딩 · **권한 3종 상태** |
+| `GET /health` | 토큰 없이는 `{"ok":true}` 만. 토큰이 맞으면 기기명 · 바인딩 · **권한 3종 상태** |
 
 토큰: `CLIPBRIDGE_TOKEN` — 폰 앱은 빌드 때 `BuildConfig.CLIPBRIDGE_TOKEN` 으로 넣고, 맥 clipd·CLI 는 설정 파일에서 읽는다. 둘이 같아야 한다.
 

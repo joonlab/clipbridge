@@ -207,7 +207,17 @@ class ClipServerService : Service() {
 
                     val out = s.getOutputStream()
 
+                    val given = headers["x-clipbridge-token"] ?: ""
+                    val authorized = TOKEN.isNotEmpty() && java.security.MessageDigest.isEqual(
+                        given.toByteArray(), TOKEN.toByteArray())
+
                     if (method == "GET" && path == "/health") {
+                        // 토큰 없이는 «살아 있다»만 알려 준다. 기기 모델·바인딩 주소·권한 상태는
+                        // tailnet 안 다른 기기가 알 필요가 없는 정보라 토큰이 맞을 때만 준다.
+                        if (!authorized) {
+                            reply(out, 200, """{"ok":true}""")
+                            return@use
+                        }
                         reply(out, 200,
                             """{"ok":true,"device":"${Build.MODEL}","bound":"$boundTo",""" +
                             """"canOpenDirectly":${OpenLink.canLaunchDirectly(applicationContext)},""" +
@@ -215,9 +225,7 @@ class ClipServerService : Service() {
                             """"canReadSms":${SmsReader.canRead(applicationContext)}}""")
                         return@use
                     }
-                    val given = headers["x-clipbridge-token"] ?: ""
-                    if (TOKEN.isEmpty() || !java.security.MessageDigest.isEqual(
-                            given.toByteArray(), TOKEN.toByteArray())) {
+                    if (!authorized) {
                         Log.w(TAG, "토큰 불일치 — ${s.inetAddress?.hostAddress}")
                         reply(out, 403, """{"ok":false,"error":"forbidden"}""")
                         return@use

@@ -354,7 +354,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         route = self._route()
         if route == "/health":
-            self._reply(200, {"ok": True, "host": socket.gethostname()})
+            # 토큰 없이는 «살아 있다»만. 맥 이름은 토큰이 맞을 때만 준다.
+            if self._authorized():
+                self._reply(200, {"ok": True, "host": socket.gethostname()})
+            else:
+                self._reply(200, {"ok": True})
             return
         if not self._authorized():
             self._reply(403, {"ok": False, "error": "forbidden"})

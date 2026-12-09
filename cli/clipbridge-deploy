@@ -33,7 +33,7 @@ echo "▶ 확인"
 H=""
 for i in 1 2 3 4 5; do
   sleep 3
-  H=$(curl -s -m 6 "http://$PHONE:8788/health" || true)
+  H=$(curl -s -m 6 -H "X-ClipBridge-Token: $TOKEN" "http://$PHONE:8788/health" || true)
   [ -n "$H" ] && break
   echo "  … 아직 응답 없음 ($i/5)"
 done

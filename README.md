@@ -82,7 +82,7 @@ flowchart LR
 ```
 
 - 맥과 폰은 **Tailscale** 로만 이야기합니다. `clipd` 와 폰 수신 서버는 둘 다 Tailscale 주소(100.64/10)에만 바인딩합니다.
-- 두 서버 모두 `X-ClipBridge-Token` 헤더를 확인합니다(`clipd` 는 `GET /health` 만 예외).
+- 두 서버 모두 `X-ClipBridge-Token` 헤더를 확인합니다. `GET /health` 만 토큰 없이 부를 수 있고, 이때는 `{"ok":true}` 만 돌려줍니다. 기기 모델·맥 이름·권한 상태 같은 상세는 토큰이 맞을 때만 줍니다.
 - 폰 쪽을 adb 가 아니라 앱(포그라운드 서비스 + WifiLock)으로 둔 이유: adb 는 폰이 절전에 들어가면 자주 끊깁니다. 앱 방식은 화면이 꺼진 Doze 상태에서 15분 연속 전송에 성공했습니다.
 
 ```

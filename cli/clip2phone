@@ -29,7 +29,7 @@ case "${1-}" in
   status)
     cb_need mac phone token
     w=$(curl -s -m 5 -H "X-ClipBridge-Token: $TOKEN" "http://$MAC:8787/watch") || die "clipd 에 못 닿는다"
-    h=$(curl -s -m 4 "http://$PHONE:8788/health" 2>/dev/null)
+    h=$(curl -s -m 4 -H "X-ClipBridge-Token: $TOKEN" "http://$PHONE:8788/health" 2>/dev/null)
     echo "clipd  : $w"
     echo "폰     : ${h:-❌ 안 닿음 (폰 절전·Tailscale·ClipBridge 수신 서버 확인)}"
     exit 0 ;;

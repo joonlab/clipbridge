@@ -66,8 +66,9 @@ adb shell pm grant kr.joonlab.clipbridge android.permission.SEND_SMS        # �
 지금 무엇이 켜져 있는지는 **폰이 직접 알려준다**:
 ```bash
 . ~/.config/clipbridge/clipbridge.env
-curl -s "http://$CLIPBRIDGE_PHONE_HOST:8788/health"
+curl -s -H "X-ClipBridge-Token: $CLIPBRIDGE_TOKEN" "http://$CLIPBRIDGE_PHONE_HOST:8788/health"
 # {"ok":true,"device":"<모델명>","canOpenDirectly":…,"canSendSms":…,"canReadSms":…}
+# 토큰 헤더가 없으면 {"ok":true} 만 돌아온다
 ```
 
 ## 4. 반드시 지킬 것 — 전부 실측으로 데인 것들
