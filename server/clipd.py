@@ -86,6 +86,7 @@ STATE_DIR = CFG.get("CLIPBRIDGE_STATE_DIR") or os.path.expanduser("~/.local/stat
 WATCH_STATE = os.path.join(STATE_DIR, "watch.state")
 NOTIFY_FILTER = os.path.join(STATE_DIR, "notify-filter.json")
 NOTIFY_STATS = os.path.join(STATE_DIR, "notify-stats.json")
+BATTERY_STATE = os.path.join(STATE_DIR, "phone-battery.json")
 LOG = os.path.join(STATE_DIR, "clipd.log")
 
 # 폰에서 보낸 파일이 떨어지는 곳.
@@ -374,6 +375,65 @@ def push_image_to_phone(png):
 # ── 폰 알림 → 맥 ────────────────────────────────────────────────────────────
 # 기본은 «다 보여주되 소음만 뺀다». 어느 앱이 시끄러운지는 써 보기 전에는 모르므로,
 # 앱별 차단은 쓰면서 늘린다(phone-notify deny <pkg>). 통계를 남기는 이유가 그것이다.
+# ── 폰 배터리 ───────────────────────────────────────────────────────────────
+
+BATTERY_PLUGGED = ("ac", "usb", "wireless", "dock", "none")
+
+
+def _battery_low_threshold():
+    try:
+        return max(0, min(100, int(CFG.get("CLIPBRIDGE_BATTERY_LOW", "15"))))
+    except ValueError:
+        return 15
+
+
+BATTERY_LOW = _battery_low_threshold()
+
+
+def clean_battery(ev):
+    """폰이 보낸 POST /battery 본문을 검사한다. 맞으면 {level, charging, plugged, temp_c}, 아니면 None."""
+    if not isinstance(ev, dict):
+        return None
+    level, charging, plugged = ev.get("level"), ev.get("charging"), ev.get("plugged")
+    temp = ev.get("temp_c")
+    if not isinstance(level, int) or isinstance(level, bool) or not 0 <= level <= 100:
+        return None
+    if not isinstance(charging, bool) or plugged not in BATTERY_PLUGGED:
+        return None
+    if temp is not None:
+        if isinstance(temp, bool) or not isinstance(temp, (int, float)) or not -40 <= temp <= 100:
+            return None
+        temp = round(float(temp), 1)
+    return {"level": level, "charging": charging, "plugged": plugged, "temp_c": temp}
+
+
+def read_battery():
+    """마지막으로 받은 배터리 상태(received_at 포함). 없으면 None."""
+    try:
+        with open(BATTERY_STATE, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) and isinstance(d.get("received_at"), int) else None
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return None
+
+
+def record_battery(state):
+    """받은 상태를 저장하고, 충전 중이 아닌데 BATTERY_LOW 이하로 «내려왔을 때» 한 번 알린다. 알렸으면 True."""
+    prev = read_battery()
+    data = dict(state, received_at=int(time.time()))
+    tmp = BATTERY_STATE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(tmp, BATTERY_STATE)
+    was_low = prev is not None and isinstance(prev.get("level"), int) and prev["level"] <= BATTERY_LOW
+    low = (BATTERY_LOW > 0 and not state["charging"] and state["level"] <= BATTERY_LOW
+           and not (was_low and not prev.get("charging")))
+    if low:
+        notify(f"폰 배터리 {state['level']}%", "충전기를 연결해 주세요")
+        log(f"폰 배터리 부족 알림 {state['level']}%")
+    return low
+
+
 NOTIFY_DEFAULT_DENY = [
     "com.android.systemui",
     "com.samsung.android.lool",          # 디바이스 케어
@@ -732,6 +792,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._reply(200, {"ok": True, "stats": json.load(f)})
             except (FileNotFoundError, json.JSONDecodeError):
                 self._reply(200, {"ok": True, "stats": {}})
+        elif route == "/battery":
+            # 폰이 마지막으로 보고한 값. 맥 CLI(phone-battery)가 폰에 직접 못 닿을 때 쓴다
+            b = read_battery()
+            age = max(0, int(time.time()) - b["received_at"]) if b else None
+            self._reply(200, {"ok": True, "battery": b, "age_s": age})
         elif route == "/watch":
             self._reply(200, {
                 "ok": True,
@@ -1064,6 +1129,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # 알림 자체는 맥 알림센터에 뜨므로 로그에는 «왔다»만 있으면 된다.
                 log(f"🔔 {app} ({len(title) + len(text)}자)")
             self._reply(200, {"ok": True, "shown": not blocked})
+            return
+
+        if self.path == "/battery":
+            n = int(self.headers.get("Content-Length", 0))
+            if n > 4096:
+                self._reply(413, {"ok": False, "error": "too large"})
+                return
+            try:
+                ev = json.loads(self.rfile.read(n).decode("utf-8")) if n else None
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                ev = None
+            state = clean_battery(ev)
+            if state is None:
+                self._reply(400, {"ok": False, "error": "bad battery"})
+                return
+            self._reply(200, {"ok": True, "low": record_battery(state)})
             return
 
         if self.path == "/notify-removed":

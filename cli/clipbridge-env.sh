@@ -23,6 +23,9 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$ANDROID_SDK_ROOT/platform-tools:$
 MAC="${CLIPBRIDGE_MAC_HOST-}"
 PHONE="${CLIPBRIDGE_PHONE_HOST-}"
 TOKEN="${CLIPBRIDGE_TOKEN-}"
+# 포트. 평소에는 바꿀 일이 없다(시험에서 127.0.0.1 임의 포트로 돌릴 때 쓴다)
+PHONE_PORT="${CLIPBRIDGE_PHONE_PORT:-8788}"
+MAC_PORT="${CLIPBRIDGE_MAC_PORT:-8787}"
 
 # 폰으로 보낼 때 쓰는 토큰과 주소. 페어링(clipbridge-pair)한 기기가 있으면 그 기기 토큰을 쓰고,
 # 폰 주소가 설정에 없으면 페어링 때 본 주소를 쓴다. 페어링 전이면 예전처럼 CLIPBRIDGE_TOKEN.

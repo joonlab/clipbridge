@@ -1,0 +1,49 @@
+{
+  "id": "mac.battery.post.low",
+  "about": "충전 중이 아닌데 기준(기본 15%) 이하로 내려왔다. 맥 알림을 한 번 띄운다. 이미 낮던 값에서 더 내려가면 다시 띄우지 않는다",
+  "server": "mac",
+  "client": "phone-app",
+  "setup": {
+    "battery": {
+      "level": 16,
+      "charging": false,
+      "plugged": "none",
+      "temp_c": null
+    }
+  },
+  "request": {
+    "method": "POST",
+    "path": "/battery",
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "json": {
+        "level": 15,
+        "charging": false,
+        "plugged": "none",
+        "temp_c": null
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "low": true
+    }
+  },
+  "effect": {
+    "mac_battery": {
+      "level": 15,
+      "charging": false,
+      "plugged": "none",
+      "temp_c": null
+    },
+    "mac_notification": {
+      "title": "폰 배터리 15%",
+      "body": "충전기를 연결해 주세요"
+    }
+  }
+}

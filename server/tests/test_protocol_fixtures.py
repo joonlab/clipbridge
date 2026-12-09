@@ -198,7 +198,7 @@ class MacFixtureTest(unittest.TestCase):
             except FileNotFoundError:
                 pass
         shutil.rmtree(c.INBOX, ignore_errors=True)
-        for p in (c.FAKE_CLIPBOARD_IMAGE, c.FAKE_OPEN, c.UPLOADS.received_path):
+        for p in (c.FAKE_CLIPBOARD_IMAGE, c.FAKE_OPEN, c.UPLOADS.received_path, c.BATTERY_STATE):
             try:
                 os.remove(p)
             except FileNotFoundError:
@@ -233,6 +233,10 @@ class MacFixtureTest(unittest.TestCase):
             with open(path, "w", encoding="utf-8") as f:
                 f.write(s["offer"]["text"])
             c.transfer.offer(c.STATE_DIR, path)
+        if "battery" in s:
+            # 폰이 앞서 보고한 배터리
+            with open(c.BATTERY_STATE, "w", encoding="utf-8") as f:
+                json.dump(dict(s["battery"], received_at=int(__import__("time").time())), f)
         if "pairing" in s:
             p = s["pairing"]
             pairing = c.pairing
@@ -290,6 +294,11 @@ class MacFixtureTest(unittest.TestCase):
                 else:
                     with open(c.FAKE_OPEN, encoding="utf-8") as f:
                         self.assertEqual(json.loads(f.read().strip().splitlines()[-1]), {"url": v})
+            elif k == "mac_battery":
+                got = c.read_battery()
+                self.assertIsNotNone(got, "배터리가 저장되지 않았다")
+                got.pop("received_at")
+                self.assertEqual(match(v, got), [], "저장된 배터리")
             elif k == "device_token":
                 self.assertIsNotNone(c.PAIRS.find_by_token(v), "페어링한 기기가 저장되지 않았다")
             else:

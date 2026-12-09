@@ -74,6 +74,7 @@ class ClipServerService : Service() {
     private val wake = Object()
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private var lock: WifiManager.WifiLock? = null
+    private var battery: BatteryWatch? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -91,6 +92,7 @@ class ClipServerService : Service() {
             Log.w(TAG, "wifi lock 실패: ${e.message}")
         }
         registerNetworkCallback()
+        battery = BatteryWatch(applicationContext).also { it.start() }
         thread(name = "clip-server") { serve() }
     }
 
@@ -99,6 +101,7 @@ class ClipServerService : Service() {
     override fun onDestroy() {
         stopping = true
         running = false
+        battery?.stop()
         netCallback?.let { cb ->
             try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(cb) } catch (_: Exception) {}
         }
@@ -231,6 +234,12 @@ class ClipServerService : Service() {
                     if (!authorized) {
                         Log.w(TAG, "토큰 불일치 — ${s.inetAddress?.hostAddress}")
                         reply(out, 403, PhoneApi.error("forbidden"))
+                        return@use
+                    }
+                    if (method == "GET" && path == "/battery") {
+                        val b = BatteryWatch.read(applicationContext)
+                        if (b == null) reply(out, 500, PhoneApi.error("battery unavailable"))
+                        else reply(out, 200, PhoneApi.battery(b))
                         return@use
                     }
                     if (method == "GET" && path.startsWith("/sms")) {

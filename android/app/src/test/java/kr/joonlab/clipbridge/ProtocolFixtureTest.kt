@@ -1,5 +1,6 @@
 package kr.joonlab.clipbridge
 
+import kr.joonlab.clipbridge.extras.BatteryState
 import kr.joonlab.clipbridge.notify.NotifyActions
 import kr.joonlab.clipbridge.wire.FileTransfer
 import kr.joonlab.clipbridge.wire.MacApi
@@ -196,6 +197,19 @@ class ProtocolFixtureTest {
             val r = MacApi.parseOpen(sampleBody(fx))
             assertTrue(r.ok); assertTrue(r.opened)
         },
+        // 폰 배터리
+        "mac.battery.post" to { fx ->
+            val b = batteryOf(fx.req().getJSONObject("body").getJSONObject("json"))
+            assertRequest(fx, MacApi.batteryPost(token, b))
+            val r = MacApi.parseBattery(sampleBody(fx))
+            assertTrue(r.ok); assertFalse(r.low)
+        },
+        "mac.battery.post.low" to { fx ->
+            val b = batteryOf(fx.req().getJSONObject("body").getJSONObject("json"))
+            assertNull("온도를 모르면 temp_c 는 null 로 보낸다", b.tempC)
+            assertRequest(fx, MacApi.batteryPost(token, b))
+            assertTrue(MacApi.parseBattery(sampleBody(fx)).low)
+        },
         "mac.open.bad-scheme" to { fx ->
             val url = fx.req().getJSONObject("body").getString("text")
             assertNull("앱은 http·https 가 아닌 주소를 고르지 않는다", UrlPick.pick(url))
@@ -234,6 +248,9 @@ class ProtocolFixtureTest {
             assertReply(fx, PhoneApi.smsList(true, fx.resJson().getJSONArray("messages")))
         },
         "phone.error.forbidden" to { fx -> assertReply(fx, PhoneApi.error("forbidden")) },
+        "phone.battery.get" to { fx ->
+            assertReply(fx, PhoneApi.battery(batteryOf(fx.getJSONObject("effect").getJSONObject("battery"))))
+        },
         "phone.notify-reply.post" to { fx ->
             val c = notifyCommand(fx)
             assertEquals(PhoneApi.NotifyCommand.Reply(KEY, "지어낸 답장입니다"), c)
@@ -345,6 +362,9 @@ class ProtocolFixtureTest {
             (0 until acts.length()).map { acts.getJSONObject(it).let { a -> MacApi.NoticeAction(a.getInt("index"), a.getString("title")) } },
             j.getBoolean("reply"))
     }
+
+    private fun batteryOf(j: JSONObject) = BatteryState(j.getInt("level"), j.getBoolean("charging"),
+        j.getString("plugged"), if (j.isNull("temp_c")) null else j.getDouble("temp_c"))
 
     private fun fileId(fx: JSONObject): String = fx.req().getString("path").removePrefix("/files/")
 

@@ -9,7 +9,7 @@ CB_DIR="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)
 DEST="${1:-$HOME/.local/bin}"
 mkdir -p "$DEST"
 for f in clip2phone file2phone link2phone phone-notify phone-sms clipbridge-deploy \
-         phone phone-cam screen2 phone-home clipbridge-pair; do
+         phone phone-cam screen2 phone-home clipbridge-pair phone-battery; do
   chmod +x "$CB_DIR/$f"
   ln -sfn "$CB_DIR/$f" "$DEST/$f"
   echo "  $DEST/$f → cli/$f"

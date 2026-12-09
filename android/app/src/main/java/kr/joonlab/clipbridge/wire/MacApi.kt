@@ -1,5 +1,6 @@
 package kr.joonlab.clipbridge.wire
 
+import kr.joonlab.clipbridge.extras.BatteryState
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -145,6 +146,11 @@ object MacApi {
         WireRequest("POST", "/notify-removed", linkedMapOf("Content-Type" to JSON, TOKEN_HEADER to token),
             JSONObject().put("key", key).toString().toByteArray(Charsets.UTF_8))
 
+    /** POST /battery — 폰 배터리가 바뀌었다(BatteryWatch). 맥은 마지막 값을 기억하고 낮아지면 알린다 */
+    fun batteryPost(token: String, s: BatteryState): WireRequest =
+        WireRequest("POST", "/battery", linkedMapOf("Content-Type" to JSON, TOKEN_HEADER to token),
+            PhoneApi.batteryJson(s).toString().toByteArray(Charsets.UTF_8))
+
     /**
      * POST /pair — 페어링 확정. QR 로 받은 기기 토큰이 있으면 헤더에 싣고,
      * 코드만 입력한 경우(token == null)에는 헤더 없이 보낸다. 그때는 맥이 응답으로 토큰을 준다.
@@ -231,6 +237,11 @@ object MacApi {
         PairReply(it.optBoolean("ok"), it.optStringOrNull("device_id"), it.optStringOrNull("token"),
             it.optStringOrNull("error"))
     }
+
+    /** POST /battery 응답. low: 이번 값으로 맥이 «배터리 부족» 알림을 띄웠는지 */
+    data class BatteryReply(val ok: Boolean, val low: Boolean)
+
+    fun parseBattery(body: String): BatteryReply = obj(body).let { BatteryReply(it.optBoolean("ok"), it.optBoolean("low")) }
 
     /** 실패 응답 {"ok":false,"error":"..."} 의 error. 없으면 빈 문자열 */
     fun parseError(body: String): String = obj(body).optString("error")

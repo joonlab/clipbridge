@@ -1,5 +1,6 @@
 package kr.joonlab.clipbridge.wire
 
+import kr.joonlab.clipbridge.extras.BatteryState
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
@@ -135,6 +136,16 @@ object PhoneApi {
     /** rows 는 SmsReader.query 가 돌려준 배열 */
     fun smsList(canRead: Boolean, rows: JSONArray): String =
         JSONObject().put("ok", true).put("canRead", canRead).put("messages", rows).toString()
+
+    /** GET /battery — 지금 배터리. 맥 CLI(phone-battery)가 직접 묻는다 */
+    fun battery(s: BatteryState): String = batteryJson(s).put("ok", true).toString()
+
+    /** 배터리 상태 JSON(level·charging·plugged·temp_c). 맥 POST /battery 본문도 같은 모양이다 */
+    fun batteryJson(s: BatteryState): JSONObject = JSONObject()
+        .put("level", s.level)
+        .put("charging", s.charging)
+        .put("plugged", s.plugged)
+        .put("temp_c", s.tempC ?: JSONObject.NULL)
 
     fun error(message: String): String = JSONObject().put("ok", false).put("error", message).toString()
 }
