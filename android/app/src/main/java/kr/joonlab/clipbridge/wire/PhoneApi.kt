@@ -131,6 +131,29 @@ object PhoneApi {
         })
         .toString()
 
+    /** POST /ring {"action":"start","seconds"?} 또는 {"action":"stop"}. seconds 는 Ring.seconds 로 5~120 에 맞춘다 */
+    data class RingCommand(val start: Boolean, val seconds: Int?)
+
+    /** 형식이 틀리면 null(400 bad request). seconds 가 정수가 아니면 틀린 것으로 본다 */
+    fun parseRing(body: String): RingCommand? {
+        val j = try { JSONObject(body) } catch (_: Exception) { return null }
+        val sec = j.opt("seconds")
+        val seconds = when {
+            sec == null || sec == JSONObject.NULL -> null
+            sec is Int -> sec
+            else -> return null
+        }
+        return when (j.opt("action")) {
+            "start" -> RingCommand(true, seconds)
+            "stop" -> if (seconds == null) RingCommand(false, null) else null
+            else -> null
+        }
+    }
+
+    /** POST·GET /ring 응답. seconds 는 남은 초(울리지 않으면 0) */
+    fun ringReply(ringing: Boolean, seconds: Int): String =
+        JSONObject().put("ok", true).put("ringing", ringing).put("seconds", seconds).toString()
+
     /** POST /fetch — 맥이 내보낸 파일을 받아 가라(cli/file2phone). id 는 내용의 SHA-256 */
     data class Fetch(val id: String, val name: String, val size: Long, val mime: String)
 

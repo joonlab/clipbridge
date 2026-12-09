@@ -1,0 +1,34 @@
+{
+  "id": "phone.ring.post",
+  "about": "폰 찾기 시작(cli/phone-ring). 알람 볼륨 최대·알람음 반복·손전등 깜빡임. seconds 는 5~120 으로 맞추고 없으면 30. 이미 울리는 중이면 끝날 시각만 늦춘다. 응답 seconds 는 남은 초",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/ring",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "action": "start",
+        "seconds": 20
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "ringing": true,
+      "seconds": 20
+    }
+  },
+  "effect": {
+    "ring": {
+      "start": true,
+      "seconds": 20
+    }
+  }
+}

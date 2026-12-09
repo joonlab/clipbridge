@@ -313,6 +313,49 @@ class PhoneMediaCliTest(CliCase):
         self.assertIn("못 닿는다", r.stderr)
 
 
+class PhoneRingCliTest(CliCase):
+    def test_bodies_match_fixtures(self):
+        h = load_helper()
+        self.assertEqual(h.ring_body(True, 20), fixture("phone.ring.post")["request"]["body"]["json"])
+        self.assertEqual(h.ring_body(True, 600), fixture("phone.ring.post.long")["request"]["body"]["json"])
+        self.assertEqual(h.ring_body(False), fixture("phone.ring.stop")["request"]["body"]["json"])
+        self.assertEqual(h.ring_body(True), {"action": "start"}, "초를 안 주면 폰 기본값(30초)")
+
+    def run_fixture(self, fid, *args):
+        fx = fixture(fid)
+        req = fx["request"]
+        res = dict(fx["response"]["json"])
+        if res.get("seconds") == "<int>":
+            res["seconds"] = 17
+        phone = self.phone({(req["method"], req["path"]): (fx["response"]["status"], res)})
+        r = self.run_cli("phone-ring", *args, phone_port=phone.port)
+        self.assert_sent(phone, fx)
+        self.assertNotIn(TOKEN, r.stdout + r.stderr)
+        return r
+
+    def test_start_stop_status(self):
+        r = self.run_fixture("phone.ring.post", "-s", "20")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "폰이 울리는 중(최대 20초). 끄기: phone-ring stop"))
+        r = self.run_fixture("phone.ring.post.long", "--seconds", "600")
+        self.assertIn("최대 120초", r.stdout)
+        r = self.run_fixture("phone.ring.stop", "stop")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "폰 벨을 껐다"))
+        r = self.run_fixture("phone.ring.get", "status")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("최대 17초", r.stdout)
+
+    def test_bad_seconds_not_sent(self):
+        phone = self.phone({})
+        r = self.run_cli("phone-ring", "-s", "열", phone_port=phone.port)
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(phone.requests, [])
+
+    def test_phone_unreachable(self):
+        r = self.run_cli("phone-ring")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("못 닿는다", r.stderr)
+
+
 class ClipdBatteryTest(unittest.TestCase):
     """clipd 의 배터리 검사와 «부족» 알림 규칙(내려올 때 한 번)."""
 

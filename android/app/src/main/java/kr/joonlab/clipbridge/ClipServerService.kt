@@ -17,6 +17,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import kr.joonlab.clipbridge.extras.Ring
 import kr.joonlab.clipbridge.wire.MacApi
 import kr.joonlab.clipbridge.wire.PhoneApi
 import java.io.BufferedInputStream
@@ -96,12 +97,17 @@ class ClipServerService : Service() {
         thread(name = "clip-server") { serve() }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 폰 찾기 알림의 «끄기»·알림 지우기(Ringer.notification)
+        if (intent?.action == Ringer.ACTION_STOP) Ringer.stop(Ring.StopReason.USER)
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         stopping = true
         running = false
         battery?.stop()
+        try { Ringer.stop(Ring.StopReason.USER) } catch (_: Exception) {}
         netCallback?.let { cb ->
             try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(cb) } catch (_: Exception) {}
         }
@@ -240,6 +246,11 @@ class ClipServerService : Service() {
                         val b = BatteryWatch.read(applicationContext)
                         if (b == null) reply(out, 500, PhoneApi.error("battery unavailable"))
                         else reply(out, 200, PhoneApi.battery(b))
+                        return@use
+                    }
+                    if (method == "GET" && path == "/ring") {
+                        val (ringing, left) = Ringer.status()
+                        reply(out, 200, PhoneApi.ringReply(ringing, left))
                         return@use
                     }
                     if (method == "GET" && path == "/media") {
@@ -385,6 +396,26 @@ class ClipServerService : Service() {
                             when (val r = MediaRemote.command(applicationContext, cmd.action, cmd.pkg)) {
                                 is MediaRemote.Result.Ok -> reply(out, 200, PhoneApi.mediaReply(r.pkg, r.action))
                                 is MediaRemote.Result.Fail -> reply(out, PhoneApi.mediaStatus(r.why.code), PhoneApi.error(r.why.code))
+                            }
+                        }
+
+                        // 폰 찾기(cli/phone-ring). 알람 볼륨 최대·손전등 깜빡임, 최대 120초
+                        "/ring" -> {
+                            if (len <= 0 || len > MAX_BYTES) {
+                                reply(out, 413, PhoneApi.error("bad length"))
+                                return@use
+                            }
+                            val cmd = PhoneApi.parseRing(String(readBody(input, len.toInt()), Charsets.UTF_8))
+                            if (cmd == null) {
+                                reply(out, 400, PhoneApi.error("bad request"))
+                                return@use
+                            }
+                            if (cmd.start) {
+                                val left = Ringer.start(applicationContext, Ring.seconds(cmd.seconds))
+                                reply(out, 200, PhoneApi.ringReply(true, left))
+                            } else {
+                                Ringer.stop(Ring.StopReason.MAC)
+                                reply(out, 200, PhoneApi.ringReply(false, 0))
                             }
                         }
 

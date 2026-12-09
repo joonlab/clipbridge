@@ -3,6 +3,8 @@ package kr.joonlab.clipbridge
 import kr.joonlab.clipbridge.extras.BatteryState
 import kr.joonlab.clipbridge.extras.Media
 import kr.joonlab.clipbridge.extras.MediaInfo
+import kr.joonlab.clipbridge.extras.Ring
+import kr.joonlab.clipbridge.extras.RingSession
 import kr.joonlab.clipbridge.notify.NotifyActions
 import kr.joonlab.clipbridge.wire.FileTransfer
 import kr.joonlab.clipbridge.wire.MacApi
@@ -262,6 +264,15 @@ class ProtocolFixtureTest {
         "phone.media.no-access" to { fx -> mediaCase(fx) },
         "phone.media.no-session" to { fx -> mediaCase(fx) },
         "phone.media.bad" to { fx -> mediaCase(fx) },
+        "phone.ring.post" to { fx -> ringCase(fx) },
+        "phone.ring.post.long" to { fx -> ringCase(fx) },
+        "phone.ring.stop" to { fx -> ringCase(fx) },
+        "phone.ring.bad" to { fx -> ringCase(fx) },
+        "phone.ring.get" to { fx ->
+            val s = RingSession()
+            s.start(0, 20)
+            assertReply(fx, PhoneApi.ringReply(s.ringing, s.remaining(5_000)))
+        },
         "phone.battery.get" to { fx ->
             assertReply(fx, PhoneApi.battery(batteryOf(fx.getJSONObject("effect").getJSONObject("battery"))))
         },
@@ -405,6 +416,28 @@ class ProtocolFixtureTest {
                 assertEquals(sent.getString("package"), p.pkg)
                 assertEquals(sent.getString("action"), p.action.wire)
             }
+        }
+    }
+
+    /** POST /ring 표본: PhoneApi.parseRing 결과가 effect.ring 과 같고, Ring 규칙으로 만든 응답이 표본과 같은지 */
+    private fun ringCase(fx: JSONObject) {
+        val cmd = PhoneApi.parseRing(fx.req().getJSONObject("body").getJSONObject("json").toString())
+        if (cmd == null) {
+            assertEquals(400, fx.getJSONObject("response").getInt("status"))
+            assertReply(fx, PhoneApi.error("bad request"))
+            return
+        }
+        val want = fx.getJSONObject("effect").getJSONObject("ring")
+        assertEquals(want.getBoolean("start"), cmd.start)
+        if (cmd.start) {
+            val sec = Ring.seconds(cmd.seconds)
+            assertEquals(want.getInt("seconds"), sec)
+            val s = RingSession()
+            assertTrue(s.start(1_000, sec))
+            assertReply(fx, PhoneApi.ringReply(s.ringing, s.remaining(1_000)))
+        } else {
+            assertTrue(want.isNull("seconds"))
+            assertReply(fx, PhoneApi.ringReply(false, 0))
         }
     }
 
