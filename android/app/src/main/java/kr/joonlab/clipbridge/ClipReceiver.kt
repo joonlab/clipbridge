@@ -13,6 +13,10 @@ import android.util.Log
  * 핵심 사실(2026-09-21 실측): Android 10+ 의 "포커스 있는 앱만" 제약은
  * OP_READ_CLIPBOARD 에만 걸린다. **쓰기(setPrimaryClip)는 포커스를 요구하지 않는다.**
  * 그래서 폰→맥은 2동작이지만 맥→폰은 완전 자동이 된다.
+ *
+ * 실제로 쓰는 길은 수신 서버(ClipServerService)가 부르는 [setClipboard] 다.
+ * SET_CLIP 방송은 앱 안에서만 받는다(매니페스트 exported=false). 처음에는 adb 시험용으로
+ * 열어 두었지만 보내는 곳이 없고, 열려 있으면 다른 앱이 클립보드를 덮어쓸 수 있어 닫았다.
  */
 class ClipReceiver : BroadcastReceiver() {
 

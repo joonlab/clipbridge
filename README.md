@@ -154,7 +154,8 @@ adb shell pm grant kr.joonlab.clipbridge android.permission.READ_SMS   # 문자 
 - **못 막는 것**: 토큰은 폰 APK 안(`BuildConfig`)과 맥 설정 파일에 평문으로 있습니다. 폰이나 맥 자체를 가진 사람, tailnet 에 기기를 추가할 수 있는 사람은 막지 못합니다. tailnet 을 다른 사람과 공유한다면 Tailscale ACL 로 포트 8787·8788 을 내 기기끼리만 열어 두세요.
 - **문자**: `phone-sms send` 는 폰이 대신 문자를 보냅니다. 기본으로 매번 확인을 묻지만, 토큰을 가진 쪽은 `/sms` 를 직접 부를 수 있습니다. 필요 없으면 SEND_SMS 권한을 주지 마세요.
 - **로그**: 맥 로그에는 클립보드·알림의 **내용 대신 글자 수**만 남깁니다. 비밀번호 관리자에서 복사한 항목(concealed)은 폰으로 보내지 않습니다.
-- 폰 앱의 `ClipReceiver`(`kr.joonlab.clipbridge.SET_CLIP` 방송)는 adb 시험용으로 열려 있어, 같은 폰의 다른 앱도 폰 클립보드를 **쓸** 수 있습니다(읽기는 아님).
+- 폰 앱의 `ClipReceiver`(`kr.joonlab.clipbridge.SET_CLIP` 방송)는 처음에 adb 시험용으로 다른 앱에도 열려 있었습니다. 맥 CLI 와 `clipd` 는 이 방송을 쓰지 않고 수신 서버의 `POST /clip` 으로 보냅니다. 열려 있으면 같은 폰의 다른 앱이 폰 클립보드를 덮어쓸 수 있어 `exported="false"` 로 닫았습니다. adb 로 시험할 때는 `clip2phone` 이나 `curl` 로 `POST /clip` 을 부릅니다.
+- 다른 앱에 열려 있는 컴포넌트는 이유가 있는 것만 남겼습니다. `MainActivity`(실행 아이콘), `ShareActivity`(공유 시트·텍스트 선택 메뉴), `BootReceiver`(부팅·앱 교체 방송, 서비스를 띄우기만 함), `ClipTileService`·`NotifyMirror`(시스템만 붙을 수 있는 권한으로 보호). 이 목록은 `android/app/src/test` 의 `SecurityDefaultsTest` 가 확인합니다.
 
 ## 알려진 한계
 

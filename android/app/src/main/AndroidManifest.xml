@@ -90,10 +90,12 @@
             </intent-filter>
         </activity>
 
-        <!-- 맥 → 폰 클립보드 주입. 쓰기는 포커스 제약을 안 받는다(2026-09-21 실측) -->
+        <!-- 맥 → 폰 클립보드 주입. 쓰기는 포커스 제약을 안 받는다(2026-09-21 실측)
+             exported=false: 이 방송을 보내는 곳이 없다(맥 CLI·clipd 는 수신 서버 POST /clip 을 쓴다).
+             열어 두면 같은 폰의 다른 앱이 클립보드를 덮어쓸 수 있어 닫았다. -->
         <receiver
             android:name=".ClipReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="kr.joonlab.clipbridge.SET_CLIP" />
             </intent-filter>
