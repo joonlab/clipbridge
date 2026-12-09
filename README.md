@@ -242,24 +242,55 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 
 새로 읽는 간격은 파일 이름의 `2m` 으로 정합니다(`5m` 으로 바꾸면 5분). 폰이 응답하지 않으면 3초를 기다린 뒤 맥 `clipd` 의 마지막 값을 씁니다.
 
-## 보안과 위협 모델
+## 보안 모델
 
-이 도구는 **내 tailnet 안의 내 기기끼리**를 전제로 합니다. 그 전제에서 막는 것과 못 막는 것을 적어 둡니다.
+이 도구는 **내 tailnet 안의 내 맥 한 대와 내 폰 한 대**를 전제로 합니다. 무엇을 믿고, 무엇을 코드로 막고, 무엇을 막지 못하는지 적어 둡니다.
 
-- **tailnet 밖**: 두 서버 모두 Tailscale 인터페이스에만 바인딩하므로 공용 Wi-Fi 의 다른 기기에서는 포트가 보이지 않습니다. 통신은 WireGuard 로 암호화됩니다. 맥 주소는 페어링 때 정해지므로 앱의 평문 HTTP 는 설정 파일(`network_security_config.xml`)에서 열어 두고, 대신 앱 코드가 Tailscale 대역(100.64.0.0/10)과 MagicDNS 이름만 페어링 주소로 받습니다(`PairUri.validHost`).
-- **tailnet 안의 다른 기기·같은 폰의 다른 앱**: 토큰으로 막습니다. 폰 토큰은 페어링 때 기기마다 새로 만들고, 일회용 코드(120초, 5회 틀리면 닫힘)로 확정한 뒤에만 통합니다. 처음 만들 때 맥 `clipd` 는 알림 수신(`/notify`)만 토큰을 확인했고, `/clip`(맥 클립보드 읽기·쓰기)과 `/file` 은 tailnet 바인딩에만 기대고 있었습니다. 공개본에서는 `GET /health` 를 뺀 모든 엔드포인트가 토큰을 요구하도록 고쳤습니다.
-- **못 막는 것**: 폰 토큰은 Keystore 로 암호화돼 있지만, 맥 쪽 `devices.json`·설정 파일에는 평문으로 있습니다(권한 600). 폰이나 맥 자체를 가진 사람, tailnet 에 기기를 추가할 수 있는 사람은 막지 못합니다. 페어링 120초 사이에 맥 화면의 QR 을 본 사람은 먼저 확정할 수 있습니다. 확정 뒤에는 `clipbridge-pair list` 로 기기 목록을 확인하세요. tailnet 을 다른 사람과 공유한다면 Tailscale ACL 로 포트 8787·8788 을 내 기기끼리만 열어 두세요.
-- **문자**: `phone-sms send` 는 폰이 대신 문자를 보냅니다. 기본으로 매번 확인을 묻지만, 토큰을 가진 쪽은 `/sms` 를 직접 부를 수 있습니다. 필요 없으면 SEND_SMS 권한을 주지 마세요.
-- **알림 답장**: 토큰을 가진 쪽은 폰 수신 서버의 `/notify/reply`·`/notify/action`·`/notify/dismiss` 로 폰 알림에 답장하거나 버튼을 누를 수 있습니다. 맥 `clipd` 는 맥 알림에서 사람이 한 일만 보냅니다. 알림 접근을 끄면 이 경로도 함께 막힙니다(503 `no_listener`).
-- **폰 찾기·미디어·배터리**: 토큰을 가진 쪽은 폰 `POST /ring` 으로 폰을 최대 120초 동안 울리고, `POST /media` 로 재생을 멈추거나 넘길 수 있습니다. 벨은 120초를 넘지 않고, 폰에서 볼륨 버튼이나 알림으로 바로 끌 수 있습니다. 미디어 조회는 알림 접근을 켠 경우에만 됩니다. 맥 `clipd` 는 배터리의 퍼센트·충전 상태·온도만 받고, 형식이 틀린 값은 400 으로 거절합니다.
-- **사진**: 토큰을 가진 쪽은 폰 `GET /photos…` 로 사진 목록·썸네일·원본을 읽을 수 있습니다. 앱은 사진(이미지) 권한만 받고 동영상 권한은 받지 않습니다. Android 14+ 에서 «선택한 사진만»을 고르면 고른 사진만 보입니다. 맥에서 사진을 둘러볼 일이 없으면 «사진 보기» 권한을 주지 마세요.
-- **통화**: 토큰을 가진 쪽은 폰 `POST /call/action` 으로 지금 온 전화를 받거나 거절하고 통화를 끊을 수 있습니다. 이 동작은 폰 통화 알림의 버튼을 누르는 것이라 알림 접근을 끄면 함께 막힙니다(503 `no_listener`). 걸기(`POST /call/dial`)는 다이얼러에 번호를 채우기만 하고, 통화 버튼은 사람이 폰에서 누릅니다. 그래서 앱은 `CALL_PHONE`·`ANSWER_PHONE_CALLS` 권한을 받지 않습니다. 맥 `clipd` 는 상대 이름·번호를 로그에 남기지 않습니다.
-- **로그**: 맥 로그에는 클립보드·알림의 **내용 대신 글자 수**만 남깁니다. 비밀번호 관리자에서 복사한 항목(concealed)은 폰으로 보내지 않습니다.
-- 폰 앱의 `ClipReceiver`(`kr.joonlab.clipbridge.SET_CLIP` 방송)는 처음에 adb 시험용으로 다른 앱에도 열려 있었습니다. 맥 CLI 와 `clipd` 는 이 방송을 쓰지 않고 수신 서버의 `POST /clip` 으로 보냅니다. 열려 있으면 같은 폰의 다른 앱이 폰 클립보드를 덮어쓸 수 있어 `exported="false"` 로 닫았습니다. adb 로 시험할 때는 `clip2phone` 이나 `curl` 로 `POST /clip` 을 부릅니다.
-- **맥에서 열기**: 토큰을 가진 쪽은 맥 `POST /open` 으로 맥 브라우저에 주소를 띄울 수 있습니다. 그래서 `clipd` 는 `http`·`https` 이고 호스트가 있는 주소만 열고, `file:`·앱 스킴은 거절합니다. 로그에는 주소 대신 호스트만 남깁니다.
-- **파일 받기**: 맥 `GET /files/<id>` 는 `file2phone` 이 내보낼 목록(`outbox`)에 올린 파일만, 올린 뒤 바뀌지 않았을 때만 내줍니다. 목록은 맥 사용자 본인이 CLI 로만 만들 수 있고 하루 뒤 지워집니다. 폰에서 받은 파일과 이미지는 해시·PNG 서명을 확인한 뒤에만 저장합니다.
-- 맥에서 받은 클립보드 이미지는 앱 안 폴더(`files/clip-images`)에 두고 `FileProvider`(exported=false)로 그 폴더만 `content://` 로 내줍니다. 다른 앱은 클립보드로 받은 주소에 한해 잠깐 읽기 권한을 받습니다.
-- 다른 앱에 열려 있는 컴포넌트는 이유가 있는 것만 남겼습니다. `MainActivity`(실행 아이콘), `ShareActivity`(공유 시트·텍스트 선택 메뉴), `OpenOnMac`(공유 시트 «맥에서 열기», `ShareActivity` 의 별칭), `BootReceiver`(부팅·앱 교체 방송, 서비스를 띄우기만 함), `ClipTileService`·`NotifyMirror`(시스템만 붙을 수 있는 권한으로 보호). 이 목록은 `android/app/src/test` 의 `SecurityDefaultsTest` 가 확인합니다.
+### 믿는 것
+
+- **Tailscale(WireGuard)**: 맥과 폰 사이 통신의 암호화와 기기 인증은 Tailscale 에 맡깁니다. ClipBridge 자체는 앱 계층 TLS 를 쓰지 않고 HTTP 로 주고받습니다.
+- **tailnet 구성원**: tailnet 에 기기를 추가할 수 있는 사람과 그 기기들은 네트워크 수준에서 두 포트(8787·8788)에 닿을 수 있습니다. 그 사이를 가르는 것은 아래의 토큰입니다.
+- **페어링 토큰**: 폰은 페어링 때 받은 기기별 토큰(43자, `secrets.token_urlsafe(32)`)을, 맥 CLI 와 APK 받기 페이지는 설정 파일의 `CLIPBRIDGE_TOKEN`(`cli/install.sh` 가 48자 무작위 값으로 채움)을 씁니다. 맥 `clipd` 는 둘 다 받고, 폰 수신 서버는 페어링 때 받은 기기 토큰 하나만 받습니다.
+- **맥과 폰의 OS 계정**: 맥 사용자 본인과 폰 주인은 믿습니다. 맥에서 같은 사용자로 도는 프로그램은 설정 파일과 `devices.json` 을 읽을 수 있습니다.
+
+### 코드로 막는 것
+
+| 막는 것 | 어떻게 | 확인하는 테스트 |
+|---|---|---|
+| 공용 Wi-Fi 같은 망의 다른 기기가 포트를 보는 것 | `clipd` 와 폰 수신 서버는 100.64.0.0/10 IPv4 주소 하나에만 바인딩합니다. 그런 주소가 없으면 열지 않습니다. 0.0.0.0 폴백은 없습니다 | `SecurityDefaultsTest`, `test_clipd.py` |
+| 토큰 없는 요청 | 모든 엔드포인트가 `X-ClipBridge-Token` 헤더를 요구합니다. 예외는 `GET /health`(`{"ok":true}` 만 돌려줌)와 맥 `POST /pair`(일회용 코드로 확정, 본문 4KB 상한)입니다. 비교는 `hmac.compare_digest`·`MessageDigest.isEqual` 입니다 | `test_clipd.py`, `test_pairing.py`, `SecurityDefaultsTest` |
+| URL 에 실린 토큰 | `?token=` 이 붙은 요청은 이유를 담은 403 으로 거절합니다. 브라우저 기록과 로그에 토큰이 남기 때문입니다. 브라우저로 여는 APK 받기 페이지만 Basic 인증 창으로 토큰을 받습니다 | `test_clipd.py` |
+| 페어링 코드 맞히기 | 코드는 8자리(32자 알파벳), 120초 유효, 한 번만 쓰고, 5번 틀리면 대기 기록을 지웁니다. 맥에는 코드의 SHA-256 만 남깁니다. 확정 전에는 QR 속 토큰도 통하지 않습니다 | `test_pairing.py`, `PairUriTest` |
+| 엉뚱한 주소로 페어링 | 폰 앱은 100.64.0.0/10 주소와 MagicDNS 이름만 페어링 주소로 받습니다(`PairUri.validHost`) | `PairUriTest` |
+| APK 에 비밀값이 들어가는 것 | 빌드는 주소도 토큰도 읽지 않습니다. 폰은 토큰을 Android Keystore(AES-256-GCM)로 암호화해 저장하고, `allowBackup=false` 입니다 | `PairUriTest`, `SecurityDefaultsTest` |
+| 같은 폰의 다른 앱이 내부 컴포넌트를 부르는 것 | 다른 앱에 열린(exported) 컴포넌트는 이유가 있는 것만 남겼습니다. `MainActivity`(실행 아이콘), `ShareActivity`·`OpenOnMac`(공유 시트), `BootReceiver`(서비스를 띄우기만 함), `ClipTileService`·`NotifyMirror`(시스템만 붙을 수 있는 권한으로 보호). `ClipReceiver`(`SET_CLIP` 방송)는 처음에 adb 시험용으로 열려 있어 다른 앱이 폰 클립보드를 덮어쓸 수 있었으므로 `exported="false"` 로 닫았습니다. 클립보드 이미지용 `FileProvider` 도 exported=false 이고 `files/clip-images` 폴더만 내줍니다 | `SecurityDefaultsTest` |
+| 맥에서 아무 주소나 열리는 것 | `POST /open` 은 `http`·`https` 이고 호스트가 있으며 공백·제어 문자가 없는 4096자 이하 주소만 엽니다. `file:`·앱 스킴은 400 입니다 | `test_transfer.py`(`check_open_url` 경계값 13개), `UrlPickTest` |
+| 맥 파일을 아무거나 내주는 것 | `GET /files/<id>` 는 `file2phone` 이 내보낼 목록(outbox)에 올린 파일만, 올린 뒤 바뀌지 않았을 때만 내줍니다(바뀌면 410). 목록은 맥 CLI 로만 만들고 24시간 뒤 지웁니다 | `test_transfer.py` |
+| 깨진 파일·이미지 저장 | 받은 파일은 SHA-256 이 id 와 같을 때만 받은 파일 폴더로 옮기고, 다르면 지운 뒤 422 입니다. 클립보드 이미지는 PNG 서명을 확인하고 10MB 를 넘으면 413 입니다 | `test_transfer.py`, `test_protocol_fixtures.py` |
+| 로그에 내용이 남는 것 | 맥 로그에는 클립보드·알림의 내용 대신 글자 수만 남깁니다. 알림 답장 글, 통화 상대 이름·번호는 남기지 않고, 열어 준 주소는 호스트만 남깁니다. 비밀번호 관리자가 표시한(concealed) 클립보드 항목은 폰으로 보내지 않습니다 | `test_protocol_fixtures.py`, `scripts/e2e.sh`(통화 상대 이름이 로그에 없는지) |
+| 권한 늘리기 | 전화 받기·거절·끊기는 통화 알림의 버튼을 누르는 방식이라 `CALL_PHONE`·`ANSWER_PHONE_CALLS` 를 받지 않습니다. 걸기는 다이얼러에 번호만 채웁니다. 사진은 이미지 권한만 받고 동영상 권한은 받지 않습니다 | `CallsTest`, `PhotosTest` |
+| 폰 찾기 벨이 멈추지 않는 것 | 벨은 5~120초로 맞추고, 끝나면 알람 볼륨과 손전등을 되돌립니다. 폰에서는 알림의 «끄기»나 볼륨 버튼으로 끕니다 | `RingTest`, `ProtocolFixtureTest` |
+
+### 토큰을 가진 쪽이 할 수 있는 일
+
+토큰은 «내 기기»라는 증명이라서, 토큰을 가진 쪽은 아래 일을 할 수 있습니다. 쓰지 않는 기능은 폰 권한을 주지 않으면 같이 막힙니다.
+
+- 맥 `clipd`: 맥 클립보드 읽기·쓰기(`/clip`), 파일·이미지 넣기, 맥 브라우저에서 주소 열기(`/open`), 맥 알림 띄우기(`/notify`, `/call`).
+- 폰 수신 서버: 폰 클립보드 쓰기, 파일 받게 하기(`/fetch`), 문자 읽기·보내기(`/sms`, `READ_SMS`·`SEND_SMS` 권한이 있을 때), 알림에 답장·버튼·닫기(`/notify/*`, 알림 접근이 있을 때), 미디어 조작·벨 울리기, 사진 목록·원본 읽기(«사진 보기» 권한이 있을 때), 전화 받기·거절·끊기(알림 접근이 있을 때). `phone-sms send` 는 매번 확인을 묻지만, 이 확인은 CLI 에만 있고 `/sms` 를 직접 부르면 묻지 않습니다.
+
+### 알려진 한계
+
+- **앱 계층 TLS 가 없습니다.** 토큰과 내용은 WireGuard 터널 안에서 평문 HTTP 로 갑니다. 폰 앱의 `network_security_config.xml` 은 맥 주소가 페어링 때 정해지므로 평문 HTTP 를 전체로 허용하고, 대신 앱 코드가 페어링 주소를 Tailscale 대역과 MagicDNS 이름으로 제한합니다. 예전 빌드는 맥 주소 하나에만 평문 HTTP 를 허용했고, 지금은 모든 주소에 허용합니다.
+- **주소에 바인딩하지, 인터페이스에 바인딩하지는 않습니다.** macOS 와 Android 는 다른 인터페이스로 들어온 패킷이라도 목적지가 자기 주소면 받을 수 있습니다. 같은 LAN 의 기기가 100.x 주소로 가는 경로를 직접 잡아 보내면 포트에 닿을 수 있는지는 확인하지 않았습니다. 이 경우에도 토큰이 필요합니다.
+- **Tailscale 밖에 열리는 포트가 둘 있습니다.** `lib-device.sh` 는 핫스팟 대비로 폰의 adb tcpip 5555 를 열어 둡니다. 이 포트는 모든 인터페이스에서 열리고, 막는 것은 adb 의 RSA 키 승인뿐입니다. 쓰지 않으면 폰을 재부팅하거나 `adb usb` 로 닫습니다. `screen2` 의 Deskreen CE 는 3131 포트를 맥의 LAN 주소에도 열고 ClipBridge 토큰을 쓰지 않습니다. 다 쓰면 `screen2 stop` 으로 끕니다.
+- **맥의 토큰은 평문 파일입니다.** `clipbridge.env` 와 `devices.json` 은 권한 600 이지만 암호화하지 않습니다. 맥에서 같은 사용자로 도는 프로그램은 읽을 수 있습니다. `clipd` 는 설정 파일을 그룹·다른 사용자가 읽을 수 있거나 토큰이 32자보다 짧으면 경고합니다(시작은 막지 않음).
+- **일부 CLI 는 토큰을 `curl` 인자에 싣습니다.** `file2phone`·`phone-battery`·`phone-media`·`phone-ring`·`phone-photos`·`phone-call` 은 `-H @<(…)` 나 파이썬 안에서 헤더를 만들어 명령 인자에 토큰이 보이지 않습니다. `clip2phone`·`link2phone`·`phone-sms`·`phone-notify`·`clipbridge-deploy` 는 아직 `-H "X-ClipBridge-Token: …"` 이라 실행되는 동안 `ps` 로 보입니다.
+- **페어링 QR 을 본 사람.** 120초 안에 맥 화면의 QR 을 찍은 사람은 먼저 확정할 수 있습니다. 확정 뒤에는 `clipbridge-pair list` 로 기기 목록을 보고, 모르는 기기는 `clipbridge-pair remove <id>` 로 지웁니다. 지운 기기의 토큰은 바로 막힙니다.
+- **토큰 시도 횟수 제한은 페어링 코드에만 있습니다.** 일반 토큰은 틀려도 403 만 돌려주고 막지 않습니다. 토큰 길이(43·48자 무작위)에 기댑니다.
+- **`ShareActivity` 는 공유 시트 때문에 열려 있습니다.** 같은 폰의 다른 앱이 내부 동작(`SEND_CLIPBOARD`)으로 이 화면을 띄워 폰 클립보드를 내 맥으로 보내게 할 수 있습니다. 보내는 곳이 페어링한 내 맥뿐이라 그대로 두었습니다.
+- **여러 폰.** 맥은 여러 폰과 페어링할 수 있지만 맥 → 폰 전송은 가장 최근에 페어링한 폰으로만 갑니다.
+- **tailnet 을 다른 사람과 같이 쓴다면** Tailscale ACL 로 8787·8788 을 내 기기끼리만 열어 두세요.
+- 보안 동작 가운데 폰에서만 확인할 수 있는 것(Keystore 저장, 망이 바뀔 때 다시 바인딩, exported 컴포넌트의 실제 동작)은 아직 실기에서 확인하지 않았습니다. [docs/VERIFY.md](docs/VERIFY.md) 에 목록이 있습니다.
 
 보안 기본값은 테스트로 확인합니다. 둘 다 폰이나 실행 중인 `clipd` 없이 돕니다.
 
