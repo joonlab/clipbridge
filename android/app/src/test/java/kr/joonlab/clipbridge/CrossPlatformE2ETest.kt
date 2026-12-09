@@ -147,6 +147,20 @@ class CrossPlatformE2ETest {
             assertEquals("level $level", low, MacApi.parseBattery(br.body).low)
         }
 
+        // 7-2) 통화: 수신 중(받기·거절 알림) → 통화 중(끊기) → 끝남(알림 치움, shown=false)
+        val call = kr.joonlab.clipbridge.extras.CallInfo("0|com.example.dialer|1|null|7", "com.example.dialer",
+            kr.joonlab.clipbridge.extras.Calls.State.RINGING, "E2E 이름", "12345",
+            setOf(kr.joonlab.clipbridge.extras.Calls.Action.ANSWER, kr.joonlab.clipbridge.extras.Calls.Action.DECLINE))
+        for ((c, shown) in listOf(
+            call to true,
+            call.copy(state = kr.joonlab.clipbridge.extras.Calls.State.ACTIVE,
+                actions = setOf(kr.joonlab.clipbridge.extras.Calls.Action.HANG_UP)) to true,
+            call.copy(state = kr.joonlab.clipbridge.extras.Calls.State.ENDED, actions = emptySet()) to false)) {
+            val cr = mac.send(MacApi.callPost(deviceToken, c))
+            assertEquals(cr.body, 200, cr.status)
+            assertEquals(c.state.wire, shown, MacApi.parseCall(cr.body).shown)
+        }
+
         // 8) 틀린 토큰은 403
         val forbidden = mac.send(MacApi.clipPost("z".repeat(43), "막혀야 함"))
         assertEquals(403, forbidden.status)

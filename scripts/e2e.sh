@@ -175,6 +175,19 @@ b = json.load(open(sys.argv[2], encoding="utf-8"))
 assert (b["level"], b["charging"], b["plugged"], b["temp_c"]) == (14, False, "none", 30.5), b
 PY
 
+"$PY" -B - "$WORK/state/fake-notify.jsonl" <<'PY' || fail "통화 알림 기록이 다르다"
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]
+calls = [r for r in rows if "call" in r]
+assert calls == [
+    {"title": "E2E 이름", "body": "전화가 왔어요", "actions": ["받기", "거절"], "call": "ringing"},
+    {"title": "E2E 이름", "body": "통화 중", "actions": ["끊기"], "call": "active"},
+], calls
+PY
+if grep -q 'E2E 이름' "$WORK/state/clipd.log" "$LOG" 2>/dev/null; then
+  fail "통화 상대 이름이 clipd 로그에 남았다"
+fi
+
 "$PY" -B - "$WORK/config/devices.json" <<'PY' || fail "페어링한 기기가 devices.json 에 없다"
 import json, sys
 devs = json.load(open(sys.argv[1], encoding="utf-8"))["devices"]
@@ -186,4 +199,4 @@ if grep -q 'Traceback' "$LOG" "$WORK/state/clipd.log" 2>/dev/null; then
   fail "clipd 에서 예외가 났다"
 fi
 
-echo "✅ e2e 통과: 페어링 · 클립보드 왕복 · 파일 $(wc -c < "$SEND_FILE" | tr -d ' ')바이트(예전 방식, 1MB 뒤 이어 보내기) · 맥→폰 ${DOWN_SIZE}바이트(700000 뒤 이어 받기) · 클립보드 이미지 · 맥에서 열기 · 알림 · /watch · 배터리 보고 · 틀린 토큰 403"
+echo "✅ e2e 통과: 페어링 · 클립보드 왕복 · 파일 $(wc -c < "$SEND_FILE" | tr -d ' ')바이트(예전 방식, 1MB 뒤 이어 보내기) · 맥→폰 ${DOWN_SIZE}바이트(700000 뒤 이어 받기) · 클립보드 이미지 · 맥에서 열기 · 알림 · /watch · 배터리 보고 · 통화 상태 · 틀린 토큰 403"
