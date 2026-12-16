@@ -21,6 +21,7 @@ import android.os.SystemClock
 import android.util.Log
 import kr.joonlab.clipbridge.extras.Ring
 import kr.joonlab.clipbridge.extras.RingSession
+import kr.joonlab.clipbridge.extras.RingVolume
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -29,6 +30,8 @@ import java.util.concurrent.TimeUnit
  *
  * 끝나는 경우: 맥의 stop, 알림의 «끄기»·알림 지우기, 볼륨 버튼, 최대 시간(기본 30초, 최대 120초).
  * 끝나면 알람 볼륨을 원래 값으로 되돌리고 손전등을 끈다. 수신 서버가 내려갈 때도 끈다.
+ * 원래 볼륨은 울리기 전에 SharedPreferences 에 남긴다(extras/RingVolume). 울리는 도중 앱이 죽어도
+ * 앱·서비스가 다시 뜰 때 recover 가 되돌린다.
  *
  * 모든 상태 변경은 메인 스레드에서 한다. 수신 서버 스레드는 onMain 으로 넘겨 결과를 기다린다.
  * 구조는 Unison(MIT) Ringer 를 참고했다(NOTICE). 규칙(시간 범위·연장)은 extras/Ring.kt.
@@ -43,7 +46,6 @@ object Ringer {
     private val session = RingSession()
     private var app: Context? = null
     private var ringtone: Ringtone? = null
-    private var savedVolume: Int? = null
     private var torchId: String? = null
     private var torchOn = false
     private var volumeKeys: MediaSession? = null
@@ -76,6 +78,21 @@ object Ringer {
         session.remaining(now)
     }
 
+    /**
+     * 앱·서비스가 뜰 때 부른다. 울리는 중이 아닌데 저장된 원래 볼륨이 남아 있으면(울리다 앱이 죽음) 되돌린다.
+     */
+    fun recover(ctx: Context) {
+        val app = ctx.applicationContext
+        try {
+            onMain {
+                RingVolume.recover(volumeStore(app), session.ringing) { v -> setAlarmVolume(app, v) }
+                    ?.let { Log.i(TAG, "앞서 울리다 끝나지 못한 벨의 알람 볼륨을 되돌렸다") }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "알람 볼륨 되돌리기 실패: ${e.message}")
+        }
+    }
+
     /** 끈다. 울리고 있었으면 true */
     fun stop(reason: Ring.StopReason): Boolean = onMain { stopOnMain(reason) }
 
@@ -84,14 +101,15 @@ object Ringer {
 
     private fun begin(ctx: Context) {
         val audio = ctx.getSystemService(AudioManager::class.java)
-        // 방해 금지 모드에서 볼륨을 못 바꾸면(SecurityException) 지금 볼륨으로 울린다
-        savedVolume = try {
-            val before = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        // 원래 볼륨을 먼저 디스크에 남기고 올린다. 방해 금지 모드에서 볼륨을 못 바꾸면(SecurityException) 지금 볼륨으로 울린다
+        val store = volumeStore(ctx)
+        val leftover = try { store.read() != null } catch (_: Exception) { false }
+        try {
+            RingVolume.beforeRing(store, audio.getStreamVolume(AudioManager.STREAM_ALARM))
             audio.setStreamVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
-            before
         } catch (e: Exception) {
             Log.w(TAG, "알람 볼륨을 못 바꿨다: ${e.message}")
-            null
+            try { RingVolume.ringFailed(store, leftover) } catch (_: Exception) {}
         }
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
@@ -141,16 +159,35 @@ object Ringer {
             torchId?.let { id ->
                 try { ctx.getSystemService(CameraManager::class.java).setTorchMode(id, false) } catch (_: Exception) {}
             }
-            savedVolume?.let { v ->
-                try { ctx.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, v, 0) } catch (_: Exception) {}
-            }
+            try {
+                RingVolume.afterRing(volumeStore(ctx)) { v -> setAlarmVolume(ctx, v) }
+            } catch (_: Exception) {}
             try { ctx.getSystemService(NotificationManager::class.java).cancel(NOTI_ID) } catch (_: Exception) {}
         }
         torchId = null
         torchOn = false
-        savedVolume = null
         Log.i(TAG, "폰 찾기 벨 끝(${reason.name.lowercase()})")
         return true
+    }
+
+    /** 알람 볼륨을 v 로. 성공하면 true(실패하면 저장값을 남겨 다음에 다시 되돌린다) */
+    private fun setAlarmVolume(ctx: Context, v: Int): Boolean = try {
+        val audio = ctx.getSystemService(AudioManager::class.java)
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, v.coerceIn(0, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)), 0)
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "알람 볼륨 복원 실패: ${e.message}")
+        false
+    }
+
+    /** 원래 알람 볼륨을 남기는 곳. 울리다 죽어도 남도록 commit(동기 쓰기)한다 */
+    private fun volumeStore(ctx: Context): RingVolume.Store {
+        val prefs = ctx.applicationContext.getSharedPreferences(RingVolume.PREFS, Context.MODE_PRIVATE)
+        return object : RingVolume.Store {
+            override fun read(): Int? = if (prefs.contains(RingVolume.KEY)) prefs.getInt(RingVolume.KEY, -1) else null
+            override fun write(volume: Int) { prefs.edit().putInt(RingVolume.KEY, volume).commit() }
+            override fun clear() { prefs.edit().remove(RingVolume.KEY).commit() }
+        }
     }
 
     private fun backTorch(ctx: Context): String? = try {

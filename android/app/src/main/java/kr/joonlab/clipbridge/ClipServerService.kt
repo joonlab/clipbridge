@@ -87,6 +87,8 @@ class ClipServerService : Service() {
     override fun onCreate() {
         super.onCreate()
         startForegroundCompat()
+        // 서비스만 다시 뜬 경우에도 울리다 끝나지 못한 벨의 알람 볼륨을 되돌린다(울리는 중이면 아무것도 안 함)
+        Ringer.recover(this)
         // 예전 버전이 쓰던 알림 채널을 치운다(없으면 아무 일 없음)
         try { getSystemService(NotificationManager::class.java).deleteNotificationChannel("clipbridge-parking") } catch (_: Exception) {}
         // Wi-Fi 를 절전으로 재우지 않게 — 안 그러면 화면 끄고 몇 분 뒤 안 닿는다

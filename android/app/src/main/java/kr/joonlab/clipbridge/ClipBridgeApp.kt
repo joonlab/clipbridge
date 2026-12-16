@@ -7,5 +7,7 @@ class ClipBridgeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Config.load(this)
+        // 폰 찾기 벨이 울리던 중 앱이 죽었으면 알람 볼륨을 원래 값으로 되돌린다
+        Ringer.recover(this)
     }
 }
