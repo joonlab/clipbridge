@@ -3,11 +3,11 @@
 흐름
 1. 맥에서 `clipbridge-pair` 를 실행하면 기기 토큰(무작위)과 일회용 코드(120초)를 만든다.
    대기 기록(pairing-pending.json)에는 코드의 SHA-256 과 토큰을 적는다.
-   맥 주소·포트·코드·토큰을 담은 URI 를 QR 로 보여 준다.
+   QR 에는 맥 주소·포트·코드만 담는다. 토큰은 QR·맥 화면·터미널 기록에 남기지 않는다.
 2. 폰이 QR 을 읽거나(또는 주소와 코드를 직접 입력해) 맥 clipd 에 POST /pair 를 한 번 보낸다.
-   본문은 {"code": ..., "name": ...}, QR 로 받은 토큰은 X-ClipBridge-Token 헤더에 싣는다.
+   본문은 {"code": ..., "name": ...} 이고 헤더에 토큰을 싣지 않는다.
 3. 코드가 맞고 만료 전이면 대기 기록을 지우고 기기 목록(devices.json)에 넣는다.
-   이때부터 그 토큰이 통한다. 코드를 직접 입력한 경우(헤더 없음)에는 응답으로 토큰을 돌려준다.
+   이때부터 그 토큰이 통한다. 토큰은 이 응답 본문으로만 폰에 건넨다(tailnet 은 WireGuard 로 암호화돼 있다).
 
 저장 위치는 설정 파일과 같은 폴더(~/.config/clipbridge/)이고 파일 권한은 600 이다.
 틀린 코드를 MAX_ATTEMPTS 번 넣으면 대기 기록을 지운다(새로 `clipbridge-pair` 를 실행해야 한다).
@@ -87,8 +87,8 @@ def format_code(code):
 
 # ── URI ─────────────────────────────────────────────────────────────────────
 
-def build_uri(host, port, code, token=None):
-    """clipbridge://pair?v=1&host=…&port=…&code=…&token=…"""
+def build_uri(host, port, code):
+    """clipbridge://pair?v=1&host=…&port=…&code=… (토큰은 넣지 않는다)"""
     if not valid_host(host):
         raise ValueError("host must be a tailnet address (100.64.0.0/10 or a MagicDNS name)")
     if not 1 <= int(port) <= 65535:
@@ -96,15 +96,14 @@ def build_uri(host, port, code, token=None):
     if not valid_code(code):
         raise ValueError("bad code")
     q = [("v", URI_VERSION), ("host", host), ("port", str(int(port))), ("code", code)]
-    if token is not None:
-        if not TOKEN_RE.match(token):
-            raise ValueError("bad token")
-        q.append(("token", token))
     return f"{SCHEME}://pair?" + urllib.parse.urlencode(q)
 
 
 def parse_uri(uri):
-    """build_uri 의 반대. 잘못된 값이면 ValueError. 돌려주는 값: host, port, code, token(없으면 None)."""
+    """build_uri 의 반대. 잘못된 값이면 ValueError. 돌려주는 값: host, port, code.
+
+    token 이 들어 있는 URI 는 거절한다(예전 형식. 토큰이 QR 에 실리면 화면 사진으로 새어 나갈 수 있다).
+    """
     parts = urllib.parse.urlsplit((uri or "").strip())
     if parts.scheme != SCHEME or parts.netloc != "pair":
         raise ValueError("not a clipbridge pairing uri")
@@ -131,10 +130,9 @@ def parse_uri(uri):
     code = normalize_code(one("code"))
     if not valid_code(code):
         raise ValueError("bad code")
-    token = one("token", required=False)
-    if token is not None and not TOKEN_RE.match(token):
-        raise ValueError("bad token")
-    return {"host": host, "port": int(port_s), "code": code, "token": token}
+    if "token" in q:
+        raise ValueError("token must not be in the pairing uri")
+    return {"host": host, "port": int(port_s), "code": code}
 
 
 # ── 파일 ────────────────────────────────────────────────────────────────────
@@ -205,11 +203,11 @@ class PairStore:
             with contextlib.suppress(FileNotFoundError):
                 os.remove(self.pending_path)
 
-    def confirm(self, code, token=None, name="", client_host="", now=None):
+    def confirm(self, code, name="", client_host="", now=None):
         """폰이 내민 코드를 확인한다. (상태, 기기 기록) 를 돌려준다.
 
-        상태: ok · no_pending · expired · bad_code · bad_token · locked
-        token 이 None 이면(코드 직접 입력) 토큰 대조 없이 코드만 본다.
+        상태: ok · no_pending · expired · bad_code · locked
+        성공하면 기기 기록에 토큰이 들어 있다. clipd 는 그 토큰을 응답 본문으로 폰에 건넨다.
         """
         now = time.time() if now is None else now
         code = normalize_code(code)
@@ -222,15 +220,14 @@ class PairStore:
                     os.remove(self.pending_path)
                 return "expired", None
             ok_code = valid_code(code) and hmac.compare_digest(code_hash(code), rec["code_sha256"])
-            ok_token = token is None or hmac.compare_digest(token.encode(), rec["token"].encode())
-            if not (ok_code and ok_token):
+            if not ok_code:
                 rec["attempts"] = rec.get("attempts", 0) + 1
                 if rec["attempts"] >= MAX_ATTEMPTS:
                     with contextlib.suppress(FileNotFoundError):
                         os.remove(self.pending_path)
                     return "locked", None
                 _write_private(self.pending_path, rec)
-                return ("bad_code" if not ok_code else "bad_token"), None
+                return "bad_code", None
 
             dev = {"id": secrets.token_hex(4), "name": (name or "phone")[:64],
                    "token": rec["token"], "host": client_host, "paired_at": now}

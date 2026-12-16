@@ -1159,8 +1159,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             self._reply(400, {"ok": False, "error": "bad json"})
             return
-        given = self.headers.get("X-ClipBridge-Token") or None
-        status, dev = PAIRS.confirm(str(body.get("code", "")), given,
+        # 토큰 헤더는 보지 않는다. 토큰은 QR 에 없고, 아래 응답 본문으로만 건넨다.
+        status, dev = PAIRS.confirm(str(body.get("code", "")),
                                     name=str(body.get("name", ""))[:64],
                                     client_host=self.client_address[0])
         if status != "ok":
@@ -1169,11 +1169,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         log(f"{self.client_address[0]} 페어링 완료 — {dev['name']} ({dev['id']})")
         notify("ClipBridge 페어링", f"{dev['name']} 연결됨")
-        out = {"ok": True, "device_id": dev["id"]}
-        if given is None:
-            # 코드만 직접 입력한 경우: 토큰을 여기서 건넨다(tailnet 은 WireGuard 로 암호화돼 있다)
-            out["token"] = dev["token"]
-        self._reply(200, out)
+        # 토큰을 건네는 곳은 여기 하나다(tailnet 은 WireGuard 로 암호화돼 있다). 로그에는 남기지 않는다.
+        self._reply(200, {"ok": True, "device_id": dev["id"], "token": dev["token"]})
 
     def do_POST(self):
         global _suppress

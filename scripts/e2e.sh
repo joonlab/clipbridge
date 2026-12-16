@@ -101,8 +101,8 @@ import sys
 sys.path.insert(0, sys.argv[1])
 import pairing
 store = pairing.PairStore(pairing.config_dir())
-code, token, _ = store.start("e2e-mac.example.ts.net", int(sys.argv[2]))
-print(pairing.build_uri("e2e-mac.example.ts.net", int(sys.argv[2]), code, token))
+code, _token, _ = store.start("e2e-mac.example.ts.net", int(sys.argv[2]))
+print(pairing.build_uri("e2e-mac.example.ts.net", int(sys.argv[2]), code))
 PY
 )"
 [ -n "$PAIR_URI" ] || fail "페어링 URI 를 못 만들었다"

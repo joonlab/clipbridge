@@ -671,10 +671,10 @@ class PairingUriFixtureTest(unittest.TestCase):
     def test_build_and_parse(self):
         for case in self.fx["cases"]:
             with self.subTest(case["uri"]):
-                self.assertEqual(self.pairing.build_uri(case["host"], case["port"], case["code"], case["token"]),
+                self.assertEqual(self.pairing.build_uri(case["host"], case["port"], case["code"]),
                                  case["uri"])
                 self.assertEqual(self.pairing.parse_uri(case["uri"]),
-                                 {k: case[k] for k in ("host", "port", "code", "token")})
+                                 {k: case[k] for k in ("host", "port", "code")})
 
     def test_invalid(self):
         for uri in self.fx["invalid"]:

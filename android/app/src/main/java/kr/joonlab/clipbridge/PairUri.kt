@@ -4,16 +4,17 @@ import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 
-/** 페어링 정보. token 이 null 이면 코드만 직접 입력한 경우다(맥이 응답으로 토큰을 준다). */
-data class PairInfo(val host: String, val port: Int, val code: String, val token: String?) {
-    override fun toString() = "PairInfo(host=$host, port=$port, code=****, token=${if (token == null) "없음" else "****"})"
+/** 페어링 정보(맥 주소·포트·일회용 코드). 토큰은 여기 없다 — 맥이 POST /pair 응답으로 준다. */
+data class PairInfo(val host: String, val port: Int, val code: String) {
+    override fun toString() = "PairInfo(host=$host, port=$port, code=****)"
 }
 
 /**
  * 페어링 URI 읽기·만들기. 맥 쪽 server/pairing.py 와 같은 규칙이다(테스트가 같은 예시 문자열로 맞춘다).
  *
- *   clipbridge://pair?v=1&host=<tailnet 주소>&port=8787&code=<8자>&token=<기기 토큰>
+ *   clipbridge://pair?v=1&host=<tailnet 주소>&port=8787&code=<8자>
  *
+ * 토큰은 QR 에 넣지 않는다. token 이 들어 있는 URI 는 거절한다.
  * Android 의존성이 없어 JVM 단위 테스트로 검사한다.
  */
 object PairUri {
@@ -52,12 +53,8 @@ object PairUri {
         require(validHost(info.host)) { "bad host" }
         require(info.port in 1..65535) { "bad port" }
         require(validCode(info.code)) { "bad code" }
-        info.token?.let { require(validToken(it)) { "bad token" } }
         fun e(s: String) = URLEncoder.encode(s, "UTF-8")
-        return buildString {
-            append("$SCHEME://pair?v=$VERSION&host=${e(info.host)}&port=${info.port}&code=${e(info.code)}")
-            info.token?.let { append("&token=${e(it)}") }
-        }
+        return "$SCHEME://pair?v=$VERSION&host=${e(info.host)}&port=${info.port}&code=${e(info.code)}"
     }
 
     /** QR 로 읽은 URI. 잘못되면 IllegalArgumentException. */
@@ -78,9 +75,8 @@ object PairUri {
         require(port in 1..65535) { "bad port" }
         val code = normalizeCode(one("code"))
         require(validCode(code)) { "bad code" }
-        val token = q["token"]
-        if (token != null) require(validToken(token)) { "bad token" }
-        return PairInfo(host, port, code, token)
+        require("token" !in q) { "token must not be in the pairing uri" }
+        return PairInfo(host, port, code)
     }
 
     /** 직접 입력: 주소(«host» 또는 «host:port»)와 코드. 잘못되면 IllegalArgumentException. */
@@ -92,14 +88,13 @@ object PairUri {
         require(port in 1..65535) { "bad port" }
         val code = normalizeCode(codeField)
         require(validCode(code)) { "bad code" }
-        return PairInfo(host, port, code, null)
+        return PairInfo(host, port, code)
     }
 
     /** 맥이 돌려준 거절 사유(server/pairing.py 의 상태 이름) → 화면 문구 */
     fun reason(err: String): String = when (err) {
         "expired" -> "코드 시간이 지났어요. 맥에서 clipbridge-pair 를 다시 실행해 주세요."
         "bad_code" -> "코드가 맞지 않아요. 맥 화면의 코드를 다시 확인해 주세요."
-        "bad_token" -> "QR 이 지금 맥의 페어링과 맞지 않아요. 맥에서 새 QR 을 띄워 주세요."
         "locked" -> "틀린 코드를 여러 번 넣어 이 페어링을 닫았어요. 맥에서 다시 시작해 주세요."
         "no_pending" -> "맥에서 기다리는 페어링이 없어요. 맥에서 clipbridge-pair 를 먼저 실행해 주세요."
         else -> "페어링하지 못했어요($err)."

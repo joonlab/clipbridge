@@ -1,20 +1,18 @@
 {
   "id": "pairing-uri",
-  "about": "페어링 QR 에 담는 URI. 맥(pairing.build_uri)과 폰(PairUri.encode)이 글자 그대로 같은 결과를 내야 한다",
+  "about": "페어링 QR 에 담는 URI. 주소·포트·코드만 담고 토큰은 넣지 않는다. 맥(pairing.build_uri)과 폰(PairUri.encode)이 글자 그대로 같은 결과를 내야 한다",
   "cases": [
     {
-      "uri": "clipbridge://pair?v=1&host=100.101.102.103&port=8787&code=ABCD2345&token=xxxxxxxxxxxxxxxxxxxx_-YYYYYYYYYYYYYYYYYYYYY",
+      "uri": "clipbridge://pair?v=1&host=100.101.102.103&port=8787&code=ABCD2345",
       "host": "100.101.102.103",
       "port": 8787,
-      "code": "ABCD2345",
-      "token": "xxxxxxxxxxxxxxxxxxxx_-YYYYYYYYYYYYYYYYYYYYY"
+      "code": "ABCD2345"
     },
     {
       "uri": "clipbridge://pair?v=1&host=my-mac.tail1234.ts.net&port=8787&code=ZZZZ9999",
       "host": "my-mac.tail1234.ts.net",
       "port": 8787,
-      "code": "ZZZZ9999",
-      "token": null
+      "code": "ZZZZ9999"
     }
   ],
   "invalid": [
@@ -22,7 +20,7 @@
     "clipbridge://pair?v=1&host=192.168.0.10&port=8787&code=ABCD2345",
     "clipbridge://pair?v=1&host=100.101.102.103&port=0&code=ABCD2345",
     "clipbridge://pair?v=1&host=100.101.102.103&port=8787&code=ABCD234O",
-    "clipbridge://pair?v=1&host=100.101.102.103&port=8787&code=ABCD2345&token=short",
-    "https://pair?v=1&host=100.101.102.103&port=8787&code=ABCD2345"
+    "https://pair?v=1&host=100.101.102.103&port=8787&code=ABCD2345",
+    "clipbridge://pair?v=1&host=100.101.102.103&port=8787&code=ABCD2345&token=xxxxxxxxxxxxxxxxxxxx_-YYYYYYYYYYYYYYYYYYYYY"
   ]
 }

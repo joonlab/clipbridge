@@ -89,13 +89,16 @@ class SecurityDefaultsTest {
         assertTrue("토큰 비교가 상수 시간 비교가 아니다", server.contains("MessageDigest.isEqual("))
     }
 
-    @Test fun pairClientSendsTokenInHeader() {
+    @Test fun pairClientGetsTokenOnlyFromReply() {
         // 요청 모양은 wire/MacApi.pairPost 가 만든다(protocol/fixtures/mac.pair.*.json 과 맞춘다)
         val c = code("PairClient.kt")
-        assertTrue("PairClient 가 MacApi.pairPost 로 요청을 만들지 않는다", c.contains("MacApi.pairPost(info.token"))
+        assertTrue("PairClient 가 MacApi.pairPost 로 요청을 만들지 않는다", c.contains("MacApi.pairPost(info.code"))
+        assertTrue("PairClient 가 토큰을 맥 응답에서 받지 않는다", c.contains("val token = j.token"))
         val api = code("wire/MacApi.kt")
         val pair = api.substringAfter("fun pairPost(").substringBefore("private fun get(")
-        assertTrue("페어링 토큰을 헤더에 싣지 않는다", pair.contains("h[TOKEN_HEADER] = token"))
+        assertFalse("페어링 요청에 토큰 헤더가 붙는다(토큰은 QR 에 없다)", pair.contains("TOKEN_HEADER"))
+        val uri = code("PairUri.kt")
+        assertFalse("PairUri 가 토큰을 URI 에 싣는다", uri.contains("&token="))
         for ((name, src) in listOf("PairClient.kt" to c, "wire/MacApi.kt" to api)) {
             assertFalse("$name: 페어링 요청 주소에 쿼리가 붙는다", Regex("""/pair\?""").containsMatchIn(src))
         }

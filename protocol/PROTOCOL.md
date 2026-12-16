@@ -33,24 +33,27 @@
 ### 3-1. QR 에 담는 URI
 
 ```
-clipbridge://pair?v=1&host=<맥 주소>&port=<포트>&code=<코드>&token=<기기 토큰>
+clipbridge://pair?v=1&host=<맥 주소>&port=<포트>&code=<코드>
 ```
+
+QR 에는 맥 주소·포트·일회용 코드만 담습니다. 기기 토큰은 QR 에 넣지 않습니다. 맥 화면을 찍은 사진이나 터미널 스크롤 기록에 토큰이 남지 않게 하려는 것입니다. 토큰은 3-2 의 응답으로만 폰에 갑니다.
 
 - `host`: 100.64.0.0/10 IPv4 이거나 MagicDNS 이름. 다른 주소는 두 쪽 모두 거절합니다.
 - `code`: 8자. 글자는 `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`(0·O·1·I 제외). 입력할 때 공백·하이픈·소문자는 맞춰 줍니다.
-- `token`: `[A-Za-z0-9_-]` 32~128자. 맥은 `secrets.token_urlsafe(32)`(43자)로 만듭니다. 코드만 입력하는 경우에는 없습니다.
+- `token` 이 들어 있는 URI(예전 형식)는 두 쪽 모두 거절합니다.
 - 값은 URL 인코딩합니다. 맥(`pairing.build_uri`)과 폰(`PairUri.encode`)이 글자 그대로 같은 결과를 내야 합니다. 표본: `fixtures/pairing-uri.json`.
 
 ### 3-2. 확정 `POST /pair`
 
-맥에서 `clipbridge-pair` 를 실행하면 대기 기록이 생깁니다(120초, 5번 틀리면 닫힘). 폰은 `POST /pair` 를 한 번 보냅니다.
+맥에서 `clipbridge-pair` 를 실행하면 대기 기록이 생깁니다(120초, 5번 틀리면 닫힘). 대기 기록에는 코드의 SHA-256 과 미리 만든 기기 토큰이 들어 있습니다. 폰은 `POST /pair` 를 한 번 보냅니다. QR 로 읽었든 코드를 직접 입력했든 요청은 같습니다.
 
-| 방식 | 헤더 | 본문 | 성공 응답 |
-|---|---|---|---|
-| QR | `X-ClipBridge-Token: <QR 의 토큰>` | `{"code":"…","name":"<기기 이름>"}` | `200 {"ok":true,"device_id":"…"}` |
-| 코드 직접 입력 | 없음 | 같음 | `200 {"ok":true,"device_id":"…","token":"…"}` |
+| 헤더 | 본문 | 성공 응답 |
+|---|---|---|
+| `Content-Type: application/json; charset=utf-8` (토큰 헤더 없음) | `{"code":"…","name":"<기기 이름>"}` | `200 {"ok":true,"device_id":"…","token":"<기기 토큰>"}` |
 
-실패하면 `403 {"ok":false,"error":"<상태>"}` 이고 상태는 `no_pending`·`expired`·`bad_code`·`bad_token`·`locked` 중 하나입니다.
+- `token`: `[A-Za-z0-9_-]` 32~128자. 맥은 `secrets.token_urlsafe(32)`(43자)로 만듭니다. 폰은 이 값을 Keystore 로 암호화해 저장합니다.
+- 맥은 `/pair` 요청의 `X-ClipBridge-Token` 헤더를 보지 않습니다. 판단은 코드로만 합니다.
+- 실패하면 `403 {"ok":false,"error":"<상태>"}` 이고 상태는 `no_pending`·`expired`·`bad_code`·`locked` 중 하나입니다. 실패 응답에는 토큰이 없습니다.
 본문이 4KB 를 넘으면 413, JSON 이 아니면 400 입니다.
 
 ## 4. 맥 `clipd` 엔드포인트
@@ -76,8 +79,8 @@ clipbridge://pair?v=1&host=<맥 주소>&port=<포트>&code=<코드>&token=<기�
 | `PUT /files/<id>` | 폰 앱 | 10절. `Content-Range: bytes <시작>-<끝>/<전체>`, `X-Filename`, 본문 = 그 구간 바이트 | `{"ok":true,"done":<다 받았나>,"offset":<지금 바이트>,"saved":"<이름 또는 빈 값>","sha256":"<id 또는 빈 값>"}` | `mac.files.put.*` |
 | `GET /files/<id>` | 폰 앱 | 10절. `Range: bytes=<시작>-` 이면 이어 받기 | 본문 = 파일 바이트(200, Range 면 206 과 `Content-Range`), `X-File-Sha256` | `mac.files.get.*` |
 | `POST /clip-image` | 폰 앱(타일) | `Content-Type: image/png`, 본문 = PNG(10MB 까지) | `{"ok":true,"bytes":<바이트>}` | `mac.clip-image.*` |
-| `POST /open` | 폰 앱(공유 시트 «맥에서 열기») | `Content-Type: text/plain; charset=utf-8`, 본문 = URL | `{"ok":true,"opened":true}` | `mac.open.*` |
-| `POST /battery` | 폰 앱(BatteryWatch) | JSON `{"level":0~100,"charging","plugged","temp_c":<숫자 또는 null>}`. 11절 | `{"ok":true,"low":<이번 값으로 «배터리 부족» 맥 알림을 띄웠나>}`, 형식이 틀리면 400 `bad battery` | `mac.battery.post*` |
+| `POST /open` | 폰 앱(공유 시트 **맥에서 열기**) | `Content-Type: text/plain; charset=utf-8`, 본문 = URL | `{"ok":true,"opened":true}` | `mac.open.*` |
+| `POST /battery` | 폰 앱(BatteryWatch) | JSON `{"level":0~100,"charging","plugged","temp_c":<숫자 또는 null>}`. 11절 | `{"ok":true,"low":<이번 값으로 "배터리 부족" 맥 알림을 띄웠나>}`, 형식이 틀리면 400 `bad battery` | `mac.battery.post*` |
 | `GET /battery` | CLI(`phone-battery`) | | `{"ok":true,"battery":{"level","charging","plugged","temp_c","received_at":<epoch 초>} 또는 null,"age_s":<받은 뒤 지난 초 또는 null>}` | `mac.battery.get*` |
 | `POST /call` | 폰 앱(CallWatch) | JSON `{"key","pkg","state":"ringing"\|"active"\|"ended","name":<문자열 또는 null>,"number":<문자열 또는 null>,"actions":["answer"\|"decline"\|"hang_up"…]}`. 12절 | `{"ok":true,"shown":<맥 알림을 띄웠나>}`, 형식이 틀리면 400 `bad call` | `mac.call.post.*` |
 
@@ -118,7 +121,7 @@ clipbridge://pair?v=1&host=<맥 주소>&port=<포트>&code=<코드>&token=<기�
 
 - 맥 알림 명령(아래 표)이 실패하면 `{"ok":false,"error":"…"}` 입니다. `gone` 404(폰에 그 알림이 없음), `no_listener` 503(알림 접근이 꺼져 있음), `no_reply`·`bad_index`·`empty` 422(답장 칸이 없음, 누를 수 없는 버튼, 빈 답장), `bad request` 400(본문 형식이 틀림), `failed` 500.
 - `/media` 가 실패하면 `no_access` 503(알림 접근이 꺼져 있음), `no_session` 404(재생 앱이 없거나 지정한 앱의 세션이 없음), `unsupported` 422(그 앱이 다음·이전을 지원하지 않음), `bad request` 400(모르는 action, package 가 문자열이 아님). `/ring` 은 seconds 가 정수가 아니거나 action 을 모르면 400 `bad request` 입니다.
-- `/photos…` 가 실패하면 `bad request` 400(경로·앨범·커서·limit 형식), `no_access` 503(썸네일·원본을 부를 때 사진 권한이 없음. 목록은 200 과 `access:"none"`, 빈 배열), `gone` 404(없는 사진이거나 «선택한 사진만»에서 빠진 사진), `bad range` 416(Range 시작이 파일 크기 이상) 입니다.
+- `/photos…` 가 실패하면 `bad request` 400(경로·앨범·커서·limit 형식), `no_access` 503(썸네일·원본을 부를 때 사진 권한이 없음. 목록은 200 과 `access:"none"`, 빈 배열), `gone` 404(없는 사진이거나 **선택한 사진만**에서 빠진 사진), `bad range` 416(Range 시작이 파일 크기 이상) 입니다.
 - `/call/action` 이 실패하면 `gone` 404(그 통화 알림이 이미 없음), `unsupported` 422(그 알림에 해당 동작이 없음), `no_listener` 503(알림 접근이 꺼져 있음), `bad request` 400 입니다. `/call/dial` 은 번호 규칙(12절)에 맞지 않으면 400 `bad number` 입니다.
 - `/clip`·`/open`·`/sms`·`/fetch`·`/media`·`/ring`·`/call/action`·`/call/dial` 본문은 1~256KB, `/clip-image` 는 1바이트~10MB, `/file` 은 1바이트~2GB 입니다. 벗어나면 `413 {"ok":false,"error":"bad length"}`.
 - `/clip-image` 가 PNG 가 아니면 415 `not png`. `/fetch` 본문의 id 가 hex 64자가 아니거나 크기·이름이 틀리면 400 `bad request`, 맥이 파일을 내주지 않으면(404·410·해시 불일치) 502, 맥에 연결하지 못하면 504(받은 만큼은 남아 다음 `/fetch` 가 이어 받는다), 페어링 전이면 409 `not paired`.
@@ -186,7 +189,7 @@ android/gradlew -p android :app:testDebugUnitTest
 
 1. 새 엔드포인트를 넣거나 요청·응답 형식을 바꾸면 **같은 커밋에** `fixtures/` 표본을 추가하거나 고칩니다. 성공 응답 하나는 꼭 넣고, 거절·오류 응답이 따로 있으면 그것도 넣습니다.
 2. 이 문서의 4절 또는 5절 표에 한 줄을 넣습니다.
-3. 폰 앱이 보내거나 받는 것이면 `wire/MacApi.kt` 또는 `wire/PhoneApi.kt` 에 함수를 만들고, `ProtocolFixtureTest.kt` 의 `macCases`/`phoneCases` 에 표본 id 와 처리를 넣습니다. 넣지 않으면 그 테스트가 «처리가 없다»로 실패합니다.
+3. 폰 앱이 보내거나 받는 것이면 `wire/MacApi.kt` 또는 `wire/PhoneApi.kt` 에 함수를 만들고, `ProtocolFixtureTest.kt` 의 `macCases`/`phoneCases` 에 표본 id 와 처리를 넣습니다. 넣지 않으면 그 테스트가 "처리가 없다"로 실패합니다.
 4. 맥이 받는 것이면 `test_protocol_fixtures.py` 가 표본을 자동으로 돌립니다. 새 `setup`·`effect` 키가 필요하면 그 파일과 7절 목록에 같이 넣습니다.
 5. 두 테스트와 `scripts/e2e.sh` 를 돌려 통과를 확인합니다.
 6. 표본에는 지어낸 값만 넣습니다. 실제 tailnet 주소·기기 이름·토큰·전화번호·대화·알림 내용은 넣지 않습니다.
@@ -197,9 +200,9 @@ android/gradlew -p android :app:testDebugUnitTest
 
 1. 임시 폴더에 설정·상태·받은 파일 폴더를 만들고, 맥 클립보드 시작값을 가짜 클립보드 파일에 적습니다.
 2. clipd 를 `CLIPBRIDGE_FAKE_MAC=1`, `CLIPBRIDGE_TEST_LISTEN=127.0.0.1:0` 으로 띄웁니다. clipd 는 임의 포트로 열고 `LISTENING <포트>` 를 찍습니다. 이 시험 모드는 가짜 백엔드일 때, 127.0.0.1 에만 열립니다(다른 주소면 시작을 거절).
-3. 페어링 대기 기록을 만들고 QR URI 를 JVM 테스트(`CrossPlatformE2ETest`)에 넘깁니다. URI 의 주소는 형식 검사용 예시 값이고, 실제 연결은 127.0.0.1 로 합니다.
+3. 페어링 대기 기록을 만들고 QR URI(토큰 없음)를 JVM 테스트(`CrossPlatformE2ETest`)에 넘깁니다. URI 의 주소는 형식 검사용 예시 값이고, 실제 연결은 127.0.0.1 로 합니다. 기기 토큰은 `POST /pair` 응답에서 받습니다.
 4. JVM 테스트가 차례로: `/health`(토큰 없음) → `POST /pair`(QR) → `/health`(기기 토큰) → `GET /clip`(맥 시작값) → `POST /clip` → `GET /clip`(방금 보낸 값) → `POST /file`(3MB 임의 바이트) → 같은 파일을 이어받기로(512KB 조각으로 1MB 만 보내고 멈춤 → `HEAD` 로 1MB 확인 → 이어 보냄 → 한 번 더 보내면 맥이 다시 저장하지 않고 앞 이름을 줌) → 맥이 내보낸 2MB 를 700000 바이트에서 멈췄다가 `Range` 로 이어 받기(틀린 토큰은 403) → `POST /clip-image` → 공유 글에서 주소를 골라 `POST /open`(`file:` 주소는 400) → `POST /notify` → `GET /watch` → `POST /battery` 세 번(40%, 15%, 14%. 15% 에서만 `low:true`) → `POST /call` 세 번(수신 중, 통화 중, 끝남. 끝남만 `shown:false`) → 틀린 토큰 403.
-5. 스크립트가 맥 쪽 결과를 직접 확인합니다: 가짜 클립보드 내용, 받은 파일과 원본의 바이트 비교(`cmp`, 예전 방식과 이어받기 둘 다), `.part` 가 남지 않았는지, 이미 받은 파일을 두 번 저장하지 않았는지, 폰 쪽 `.part` 와 맥 원본의 `cmp`, 가짜 클립보드 PNG, 연 주소 기록, 가짜 알림 기록(«폰 배터리 15%» 한 번, 받기·거절 알림과 끊기 알림 한 번씩), 상대 이름이 clipd 로그에 없는지, 저장된 배터리(14%), 기기 목록. 끝나면 clipd 를 끄고 임시 폴더를 지웁니다.
+5. 스크립트가 맥 쪽 결과를 직접 확인합니다: 가짜 클립보드 내용, 받은 파일과 원본의 바이트 비교(`cmp`, 예전 방식과 이어받기 둘 다), `.part` 가 남지 않았는지, 이미 받은 파일을 두 번 저장하지 않았는지, 폰 쪽 `.part` 와 맥 원본의 `cmp`, 가짜 클립보드 PNG, 연 주소 기록, 가짜 알림 기록("폰 배터리 15%" 한 번, 받기·거절 알림과 끊기 알림 한 번씩), 상대 이름이 clipd 로그에 없는지, 저장된 배터리(14%), 기기 목록. 끝나면 clipd 를 끄고 임시 폴더를 지웁니다.
 
 맥 → 폰 방향 중 clipd 가 폰 수신 서버로 보내는 것(`/clip`·`/clip-image`·`/fetch` 요청)은 폰 서버가 Android 서비스라 JVM 에서 띄울 수 없어 E2E 에 넣지 않았습니다. 대신 `phone.clip.post`·`phone.clip-image.post`·`phone.fetch.post` 표본으로 두 쪽(clipd·CLI 와 PhoneApi)을 따로 맞춥니다. 폰이 `/fetch` 를 받은 뒤 맥에서 내려받는 부분(`FileTransfer.download`)은 E2E 가 실제 clipd 와 돌립니다.
 
@@ -226,7 +229,7 @@ android/gradlew -p android :app:testDebugUnitTest
 ### 10-3. 클립보드 이미지
 
 - 맥 → 폰: `clipwatch --image-dir <상태 폴더>/clip-images` 가 글이 없고 이미지만 있는 클립보드를 PNG(TIFF 는 PNG 로 변환)로 쓰고 `{"n","concealed","image":"<경로>","image_bytes"}` 를 흘립니다. 10MB 를 넘으면 `{"image_too_big":<바이트>}` 만 흘립니다. clipd 는 그 폴더 안 파일만 읽고 지운 뒤 폰 `POST /clip-image` 로 보냅니다. 폰은 앱 안 `files/clip-images/`(마지막 3장)에 두고 FileProvider 의 `content://` 주소를 클립보드에 넣습니다.
-- 폰 → 맥: 빠른 설정 타일이 클립보드 첫 항목이 이미지면 PNG 로 맞춰(다른 형식은 다시 인코딩, 크면 가로세로를 반씩 줄임) 맥 `POST /clip-image` 로 보냅니다. 맥은 `osascript` 의 `«class PNGf»` 로 맥 클립보드에 넣습니다.
+- 폰 → 맥: 빠른 설정 타일이 클립보드 첫 항목이 이미지면 PNG 로 맞춰(다른 형식은 다시 인코딩, 크면 가로세로를 반씩 줄임) 맥 `POST /clip-image` 로 보냅니다. 맥은 `osascript` 의 `«class PNGf»` 로 맥 클립보드에 넣습니다. <!-- slop-ok: AppleScript 문법 그대로 -->
 
 ## 11. 폰 배터리·미디어·벨
 
@@ -235,20 +238,20 @@ android/gradlew -p android :app:testDebugUnitTest
 - 폰 앱의 `BatteryWatch` 가 `ACTION_BATTERY_CHANGED` 를 받아 맥 `POST /battery` 로 보냅니다. 수신 서버(포그라운드 서비스)가 떠 있는 동안만 받습니다.
 - 보내는 때(`extras/Battery.kt` 의 `shouldSend`): 처음, 퍼센트·충전 여부·연결 방식(`plugged`)이 바뀔 때, 같은 값이어도 30분마다. 온도만 바뀐 방송은 보내지 않습니다. 맥에 연결하지 못하면 60초 동안 다시 보내지 않습니다. 맥이 응답하면(예전 clipd 의 404 포함) 보낸 것으로 봅니다.
 - `plugged` 는 `ac`·`usb`·`wireless`·`dock`·`none`, `charging` 은 `BatteryManager` 상태가 충전 중이거나 가득 참이면 참, `temp_c` 는 0.1℃ 단위 값을 ℃ 로 바꾼 것이고 모르면 `null` 입니다.
-- 맥 clipd 는 마지막 값을 상태 폴더의 `phone-battery.json` 에 둡니다. 충전 중이 아닌데 `CLIPBRIDGE_BATTERY_LOW`(기본 15, 0 이면 끔) 이하로 **내려왔을 때** 맥 알림 «폰 배터리 N%» 를 한 번 띄웁니다. 이미 낮던 값에서 더 내려가면 다시 띄우지 않고, 충전했다가 뽑았는데 여전히 낮으면 다시 띄웁니다.
-- 맥 CLI `phone-battery` 는 폰 `GET /battery` 에 먼저 묻고, 3초 안에 응답이 없으면 맥 `GET /battery` 의 마지막 보고를 «N분 전 보고한 값» 으로 보여 줍니다.
+- 맥 clipd 는 마지막 값을 상태 폴더의 `phone-battery.json` 에 둡니다. 충전 중이 아닌데 `CLIPBRIDGE_BATTERY_LOW`(기본 15, 0 이면 끔) 이하로 **내려왔을 때** 맥 알림 "폰 배터리 N%" 를 한 번 띄웁니다. 이미 낮던 값에서 더 내려가면 다시 띄우지 않고, 충전했다가 뽑았는데 여전히 낮으면 다시 띄웁니다.
+- 맥 CLI `phone-battery` 는 폰 `GET /battery` 에 먼저 묻고, 3초 안에 응답이 없으면 맥 `GET /battery` 의 마지막 보고를 "N분 전 보고한 값" 으로 보여 줍니다.
 
 ### 11-2. 미디어
 
 - 폰 `GET /media` 는 `MediaSessionManager.getActiveSessions` 의 세션을 최근에 쓴 앱 순서로 줍니다. 이 호출은 ClipBridge 알림 리스너가 허용돼 있어야 결과를 주므로, 허용이 없으면 `access:false` 와 빈 목록입니다.
 - `state` 는 `playing`(재생·버퍼링), `paused`, `stopped`, `other` 입니다.
-- `POST /media` 의 대상은 `package` 를 주면 그 앱, 없으면 재생 중인 첫 세션, 그것도 없으면 첫 세션입니다. `toggle` 은 대상이 재생 중이면 `pause`, 아니면 `play` 로 바꾸어 보내고 응답 `action` 에 바꾼 값을 적습니다. `previous` 는 곡을 3초 넘게 들었고 그 앱이 위치 이동을 지원하면 처음으로 되감은 뒤 이전 곡으로 넘깁니다(많은 앱이 «이전»을 «처음부터»로 받기 때문). 규칙은 `extras/Media.kt` 입니다.
+- `POST /media` 의 대상은 `package` 를 주면 그 앱, 없으면 재생 중인 첫 세션, 그것도 없으면 첫 세션입니다. `toggle` 은 대상이 재생 중이면 `pause`, 아니면 `play` 로 바꾸어 보내고 응답 `action` 에 바꾼 값을 적습니다. `previous` 는 곡을 3초 넘게 들었고 그 앱이 위치 이동을 지원하면 처음으로 되감은 뒤 이전 곡으로 넘깁니다(많은 앱이 **이전**을 "처음부터"로 받기 때문). 규칙은 `extras/Media.kt` 입니다.
 
 ### 11-3. 벨(폰 찾기)
 
-- 폰 `POST /ring {"action":"start"}` 는 알람 스트림 볼륨을 최대로 올리고 기본 알람음을 반복 재생하며, 뒤쪽 손전등을 250ms 간격으로 켜고 끕니다. 알림(«맥에서 폰을 찾는 중»)에 «끄기» 버튼이 붙습니다.
+- 폰 `POST /ring {"action":"start"}` 는 알람 스트림 볼륨을 최대로 올리고 기본 알람음을 반복 재생하며, 뒤쪽 손전등을 250ms 간격으로 켜고 끕니다. 알림("맥에서 폰을 찾는 중")에 **끄기** 버튼이 붙습니다.
 - `seconds` 는 5~120 으로 맞춥니다(없으면 30). 울리는 중에 다시 시작하면 소리는 그대로 두고 끝날 시각만 늦춥니다. 짧은 요청이 끝날 시각을 당기지는 않습니다.
-- 끝나는 경우: 맥의 `{"action":"stop"}`, 알림의 «끄기»나 알림 지우기, 볼륨 버튼, 최대 시간, 수신 서버 종료. 끝나면 알람 볼륨을 원래 값으로 되돌리고 손전등을 끕니다. 방해 금지 모드 등으로 볼륨을 바꾸지 못하면 지금 볼륨으로 울리고, 그때는 되돌릴 값도 없습니다.
+- 끝나는 경우: 맥의 `{"action":"stop"}`, 알림의 **끄기**나 알림 지우기, 볼륨 버튼, 최대 시간, 수신 서버 종료. 끝나면 알람 볼륨을 원래 값으로 되돌리고 손전등을 끕니다. 방해 금지 모드 등으로 볼륨을 바꾸지 못하면 지금 볼륨으로 울리고, 그때는 되돌릴 값도 없습니다.
 - 카메라를 다른 앱이 쓰고 있으면 손전등 없이 소리만 냅니다.
 
 ## 12. 사진·통화
@@ -256,9 +259,9 @@ android/gradlew -p android :app:testDebugUnitTest
 ### 12-1. 사진
 
 - 폰 앱은 MediaStore 의 이미지만 읽습니다(`PhotoLibrary`). 동영상은 `READ_MEDIA_VIDEO` 권한이 더 필요해서 다루지 않습니다.
-- 권한: Android 13+ 는 `READ_MEDIA_IMAGES`, Android 14+ 에서 사용자가 «선택한 사진만»을 고르면 `READ_MEDIA_VISUAL_USER_SELECTED` 만 허용되고 MediaStore 가 고른 사진만 돌려줍니다. Android 12 이하는 `READ_EXTERNAL_STORAGE`(매니페스트에서 `maxSdkVersion=32`). 응답의 `access` 는 각각 `full`·`partial`·`none` 입니다(`extras/Photos.kt` 의 `access`).
+- 권한: Android 13+ 는 `READ_MEDIA_IMAGES`, Android 14+ 에서 사용자가 **선택한 사진만**을 고르면 `READ_MEDIA_VISUAL_USER_SELECTED` 만 허용되고 MediaStore 가 고른 사진만 돌려줍니다. Android 12 이하는 `READ_EXTERNAL_STORAGE`(매니페스트에서 `maxSdkVersion=32`). 응답의 `access` 는 각각 `full`·`partial`·`none` 입니다(`extras/Photos.kt` 의 `access`).
 - 앨범: 맨 앞은 `{"id":"all","name":"모든 사진"}`, 그다음은 사진이 최근에 들어온 앨범 순입니다. `id` 는 MediaStore `BUCKET_ID`(음수일 수 있음), `cover` 는 그 앨범의 가장 최근 사진 id 입니다.
-- 쪽 나누기: 정렬은 `date_added DESC, _id DESC` 입니다. `limit` 개를 꽉 채운 쪽에는 `next` 가 오고, 값은 그 쪽 마지막 사진의 «DATE_ADDED 초.id» 입니다. 다음 쪽은 `(date_added < 초) OR (date_added = 초 AND _id < id)` 로 고르므로 같은 초에 들어온 사진을 건너뛰지 않습니다. 덜 찬 쪽이 마지막이고 `next` 는 `null` 입니다.
+- 쪽 나누기: 정렬은 `date_added DESC, _id DESC` 입니다. `limit` 개를 꽉 채운 쪽에는 `next` 가 오고, 값은 그 쪽 마지막 사진의 "DATE_ADDED 초.id" 입니다. 다음 쪽은 `(date_added < 초) OR (date_added = 초 AND _id < id)` 로 고르므로 같은 초에 들어온 사진을 건너뛰지 않습니다. 덜 찬 쪽이 마지막이고 `next` 는 `null` 입니다.
 - `taken_ms` 는 찍은 시각(DATE_TAKEN, ms)이고 없으면 추가된 시각입니다.
 - 원본은 MediaStore 에서 바로 흘려 보냅니다. `Range: bytes=<시작>-` 만 받고, 다른 꼴(끝을 정한 범위 등)이면 처음부터 통째로 줍니다. 맥 CLI 는 받는 동안 `.phone-photo-<id>.part` 에 쓰고, 끊긴 뒤 다시 실행하면 그 크기를 Range 로 보내 이어 받습니다. 다 받으면 `X-Filename` 을 풀어 받은 폴더에 같은 이름이 있으면 번호를 붙여 둡니다. 416 이면 `.part` 를 지우고 처음부터 한 번 다시 받습니다.
 - 구조는 Unison(MIT) 의 PhotoLibrary·PhotosBridge 를 참고했습니다(NOTICE). Unison 은 맥에 변화 알림(`photos.changed`)을 밀어 보내지만, ClipBridge 는 맥이 물을 때만 읽습니다.
@@ -267,11 +270,11 @@ android/gradlew -p android :app:testDebugUnitTest
 
 - 폰 앱의 알림 리스너(`NotifyMirror`)가 알림을 받으면 먼저 `CallWatch` 가 통화 알림인지 봅니다. 통화 알림은 일반 알림 미러링(`/notify`)으로 보내지 않습니다.
 - 통화 알림 판정: `Notification.CallStyle`(API 31+) 이면 `EXTRA_CALL_TYPE` 으로(수신·스크리닝 → `ringing`, 진행 → `active`), 아니면 `CATEGORY_CALL` 알림의 버튼 이름으로 정합니다. 받기 버튼이 있으면 `ringing`, 상주 알림이고 끊기 버튼이 있으면 `active` 입니다(`Calls.legacyState`).
-- 버튼 이름 규칙(`Calls.labelKind`): 공백·문장부호를 지우고 소문자로 바꾼 뒤 통째로 비교합니다. 받기 «받기·전화 받기·응답·수락·Answer·Accept·Pick up», 거절 «거절·거부·전화 거절·Decline·Reject», 끊기 «종료·통화 종료·끊기·전화 끊기·Hang up·End call·End». «메시지로 거절»처럼 다른 동작이 붙은 이름은 고르지 않습니다. 삼성 다이얼러의 실제 이름은 실기에서 확인하지 않았습니다.
+- 버튼 이름 규칙(`Calls.labelKind`): 공백·문장부호를 지우고 소문자로 바꾼 뒤 통째로 비교합니다. 받기 **받기·전화 받기·응답·수락·Answer·Accept·Pick up**, 거절 **거절·거부·전화 거절·Decline·Reject**, 끊기 **종료·통화 종료·끊기·전화 끊기·Hang up·End call·End**. **메시지로 거절**처럼 다른 동작이 붙은 이름은 고르지 않습니다. 삼성 다이얼러의 실제 이름은 실기에서 확인하지 않았습니다.
 - `name` 은 `EXTRA_CALL_PERSON` 의 이름, 없으면 알림 제목입니다. `number` 는 그 Person 의 `tel:` 주소에서 읽고 없으면 `null` 입니다. `actions` 는 상태에 맞는 것(수신 중 `answer`·`decline`, 통화 중 `hang_up`) 중 알림에 실제로 있는 것만 담습니다.
 - 보내는 때(`Calls.Tracker`): 상태·이름·번호·동작이 바뀔 때만 보냅니다. 같은 값으로 다시 게시된 알림(통화 시간 표시 갱신 등)은 보내지 않습니다. 알고 있던 통화 알림이 사라지면 `ended` 를 한 번 보냅니다. 알림 리스너가 다시 붙으면 떠 있는 통화를 다시 읽고, 그 사이 사라진 통화는 `ended` 로 보냅니다.
-- 맥 clipd 는 `ringing` 이면 제목(이름 또는 번호)과 «전화가 왔어요», 버튼 «받기»·«거절», `active` 면 «통화 중»과 «끊기» 를 alerter 로 띄웁니다. 같은 `key` 는 갈아끼우고, `ended` 는 떠 있던 알림을 치웁니다. 버튼을 누르면 `POST /call/action` 을 보냅니다. 맥 알림을 그냥 닫거나 본문을 누르면 아무것도 보내지 않습니다(닫기가 거절이 되면 안 되므로). alerter 가 없으면 `ringing` 만 버튼 없는 알림으로 띄웁니다. 이름·번호는 clipd 로그에 남기지 않습니다.
+- 맥 clipd 는 `ringing` 이면 제목(이름 또는 번호)과 "전화가 왔어요", 버튼 **받기**·**거절**, `active` 면 "통화 중"과 **끊기** 를 alerter 로 띄웁니다. 같은 `key` 는 갈아끼우고, `ended` 는 떠 있던 알림을 치웁니다. 버튼을 누르면 `POST /call/action` 을 보냅니다. 맥 알림을 그냥 닫거나 본문을 누르면 아무것도 보내지 않습니다(닫기가 거절이 되면 안 되므로). alerter 가 없으면 `ringing` 만 버튼 없는 알림으로 띄웁니다. 이름·번호는 clipd 로그에 남기지 않습니다.
 - 폰은 `/call/action` 을 받으면 통화 알림 자신의 PendingIntent 를 보냅니다. CallStyle 알림은 `EXTRA_ANSWER_INTENT`·`EXTRA_DECLINE_INTENT`·`EXTRA_HANG_UP_INTENT`, 아니면 이름 규칙으로 고른 버튼입니다. 그래서 `ANSWER_PHONE_CALLS`·`CALL_PHONE` 권한을 받지 않습니다.
-- 걸기 `POST /call/dial` 은 `ACTION_DIAL` 로 다이얼러에 번호만 채워 엽니다. 통화 버튼은 폰에서 누릅니다. 백그라운드에서 화면을 열 수 없으면(«다른 앱 위에 표시»가 꺼져 있음) 탭하면 다이얼러가 열리는 알림을 띄우고 `opened:false` 입니다.
+- 걸기 `POST /call/dial` 은 `ACTION_DIAL` 로 다이얼러에 번호만 채워 엽니다. 통화 버튼은 폰에서 누릅니다. 백그라운드에서 화면을 열 수 없으면(**다른 앱 위에 표시**가 꺼져 있음) 탭하면 다이얼러가 열리는 알림을 띄우고 `opened:false` 입니다.
 - 번호 규칙(`Calls.dialNumber`, 맥 CLI 는 `_phone_extras.dial_number` 로 같은 규칙): 공백·하이픈·괄호·점을 지우고, 숫자와 `*` `#` `,` `;`, 맨 앞 `+` 만 남아야 하며, 숫자는 2~20개입니다.
 - 구조는 Unison(MIT) 의 CallReader·CallBridge 를 참고했습니다(NOTICE). Unison 은 `CALL_PHONE` 권한으로 바로 걸지만, ClipBridge 는 권한을 줄이려고 다이얼러를 여는 데서 멈춥니다.

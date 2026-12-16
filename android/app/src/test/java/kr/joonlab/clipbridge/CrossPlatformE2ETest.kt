@@ -45,13 +45,16 @@ class CrossPlatformE2ETest {
         assertEquals(200, h0.status)
         assertNull("토큰 없는 /health 가 맥 이름을 준다", MacApi.parseHealth(h0.body).host)
 
-        // 2) QR 페어링. URI 는 앱과 같은 PairUri 로 읽고, 확정은 MacApi.pairPost 로
+        // 2) QR 페어링. URI 는 앱과 같은 PairUri 로 읽고(토큰 없음), 확정은 MacApi.pairPost 로.
+        //    기기 토큰은 이 응답 본문으로만 받는다.
         val info = PairUri.parse(env("CLIPBRIDGE_E2E_PAIR_URI")!!)
-        val deviceToken = info.token!!
-        val pr = mac.send(MacApi.pairPost(deviceToken, info.code, "E2E Phone"))
-        assertEquals(pr.body, 200, pr.status)
+        assertFalse("QR URI 에 토큰이 들어 있다", env("CLIPBRIDGE_E2E_PAIR_URI")!!.contains("token"))
+        val pr = mac.send(MacApi.pairPost(info.code, "E2E Phone"))
+        assertEquals(200, pr.status)
         val pair = MacApi.parsePair(pr.body)
-        assertTrue(pair.ok); assertNotNull(pair.deviceId); assertNull(pair.token)
+        assertTrue(pair.ok); assertNotNull(pair.deviceId)
+        val deviceToken = pair.token!!
+        assertTrue("맥이 준 토큰이 형식에 맞지 않는다", PairUri.validToken(deviceToken))
 
         // 3) 기기 토큰으로 /health — 맥 이름이 온다
         val h1 = mac.send(MacApi.health(deviceToken))

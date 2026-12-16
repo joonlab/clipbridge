@@ -158,12 +158,11 @@ object MacApi {
             PhoneApi.callJson(c).toString().toByteArray(Charsets.UTF_8))
 
     /**
-     * POST /pair — 페어링 확정. QR 로 받은 기기 토큰이 있으면 헤더에 싣고,
-     * 코드만 입력한 경우(token == null)에는 헤더 없이 보낸다. 그때는 맥이 응답으로 토큰을 준다.
+     * POST /pair — 페어링 확정. 토큰 헤더 없이 코드와 기기 이름만 보낸다.
+     * 코드가 맞으면 맥이 응답 본문으로 기기 토큰을 준다(QR 에는 토큰이 없다).
      */
-    fun pairPost(token: String?, code: String, name: String): WireRequest {
+    fun pairPost(code: String, name: String): WireRequest {
         val h = linkedMapOf("Content-Type" to JSON)
-        if (token != null) h[TOKEN_HEADER] = token
         val body = JSONObject().put("code", code).put("name", name).toString()
         return WireRequest("POST", "/pair", h, body.toByteArray(Charsets.UTF_8))
     }
@@ -185,7 +184,7 @@ object MacApi {
     data class NotifyReply(val ok: Boolean, val shown: Boolean)
     /** closed: 맥에 떠 있던 알림이 있어 치웠는지 */
     data class NotifyRemovedReply(val ok: Boolean, val closed: Boolean)
-    /** 성공이면 deviceId, 코드만 입력했으면 token 도 온다. 실패면 error 에 상태 이름(server/pairing.py) */
+    /** 성공이면 deviceId 와 기기 token 이 온다. 실패면 error 에 상태 이름(server/pairing.py) */
     data class PairReply(val ok: Boolean, val deviceId: String?, val token: String?, val error: String?)
 
     fun parseHealth(body: String): Health = obj(body).let {

@@ -112,16 +112,9 @@ class ProtocolFixtureTest {
             val r = MacApi.parseNotifyRemoved(sampleBody(fx))
             assertTrue(r.ok); assertTrue(r.closed)
         },
-        "mac.pair.qr" to { fx ->
-            val qrToken = fx.req().getJSONObject("headers").getString(MacApi.TOKEN_HEADER)
-            val j = fx.req().getJSONObject("body").getJSONObject("json")
-            assertRequest(fx, MacApi.pairPost(qrToken, j.getString("code"), j.getString("name")))
-            val r = MacApi.parsePair(sampleBody(fx))
-            assertTrue(r.ok); assertNotNull(r.deviceId); assertNull("QR 페어링 응답에는 토큰이 없다", r.token)
-        },
         "mac.pair.code" to { fx ->
             val j = fx.req().getJSONObject("body").getJSONObject("json")
-            assertRequest(fx, MacApi.pairPost(null, j.getString("code"), j.getString("name")))
+            assertRequest(fx, MacApi.pairPost(j.getString("code"), j.getString("name")))
             val r = MacApi.parsePair(sampleBody(fx))
             assertTrue(r.ok); assertNotNull(r.deviceId)
             assertEquals(fx.getJSONObject("effect").getString("device_token"), r.token)
@@ -129,7 +122,7 @@ class ProtocolFixtureTest {
         },
         "mac.pair.bad-code" to { fx ->
             val j = fx.req().getJSONObject("body").getJSONObject("json")
-            assertRequest(fx, MacApi.pairPost(null, j.getString("code"), j.getString("name")))
+            assertRequest(fx, MacApi.pairPost(j.getString("code"), j.getString("name")))
             val r = MacApi.parsePair(sampleBody(fx))
             assertFalse(r.ok); assertEquals("bad_code", r.error)
             assertNotEquals("화면 문구가 기본 문구로 빠진다", PairUri.reason("unknown-xyz").substringBefore("("),
@@ -436,8 +429,7 @@ class ProtocolFixtureTest {
         val cases = fx.getJSONArray("cases")
         for (i in 0 until cases.length()) {
             val c = cases.getJSONObject(i)
-            val tok = if (c.isNull("token")) null else c.getString("token")
-            val info = PairInfo(c.getString("host"), c.getInt("port"), c.getString("code"), tok)
+            val info = PairInfo(c.getString("host"), c.getInt("port"), c.getString("code"))
             assertEquals(c.getString("uri"), PairUri.encode(info))
             assertEquals(info, PairUri.parse(c.getString("uri")))
         }
