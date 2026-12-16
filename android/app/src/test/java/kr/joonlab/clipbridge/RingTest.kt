@@ -56,6 +56,8 @@ class RingTest {
         val svc = File("src/main/java/kr/joonlab/clipbridge/ClipServerService.kt").readText()
         val destroy = svc.substringAfter("override fun onDestroy()").substringBefore("super.onDestroy()")
         assertTrue("수신 서버가 내려가면 벨도 끈다", "Ringer.stop(" in destroy)
-        assertTrue("요청한 초는 Ring.seconds 로 맞춘다", "Ringer.start(applicationContext, Ring.seconds(" in svc)
+        val core = File("src/main/java/kr/joonlab/clipbridge/core/PhoneHttpCore.kt").readText()
+        assertTrue("요청한 초는 Ring.seconds 로 맞춘다", "backend.ringStart(Ring.seconds(" in core)
+        assertTrue("서비스가 벨 시작을 Ringer 로 넘기지 않는다", "Ringer.start(ctx, seconds)" in svc)
     }
 }

@@ -73,6 +73,17 @@ class SecurityDefaultsTest {
         assertTrue("주소를 넣은 bind 가 없다", serve.contains("s.bind(InetSocketAddress(addr, PORT))"))
     }
 
+    @Test fun phoneHttpCoreHasNoAndroidDependency() {
+        // JVM 에서 진짜 clipd 와 주고받는 E2E(PhoneCoreE2ETest)가 이 두 파일을 그대로 쓴다
+        for (name in listOf("core/PhoneHttpCore.kt", "core/PhoneBackend.kt")) {
+            val c = code(name)
+            assertFalse("$name: android.* 를 import 한다", Regex("""^import android""", RegexOption.MULTILINE).containsMatchIn(c))
+        }
+        val svc = code("ClipServerService.kt")
+        assertTrue("서비스가 PhoneHttpCore 로 요청을 처리하지 않는다", svc.contains("PhoneHttpCore("))
+        assertFalse("서비스에 요청 처리 코드가 남아 있다", svc.contains("x-clipbridge-token"))
+    }
+
     // ── 쿼리 토큰 ─────────────────────────────────────────────────────────
 
     @Test fun noTokenInQueryString() {
@@ -84,7 +95,8 @@ class SecurityDefaultsTest {
             assertFalse("$name: 쿼리에서 토큰을 읽는다",
                 Regex("""params\[\s*"token"\s*]""").containsMatchIn(code))
         }
-        val server = code("ClipServerService.kt")
+        // 수신 서버의 HTTP 처리는 core/PhoneHttpCore.kt 에 있다(ClipServerService 는 소켓만 연다)
+        val server = code("core/PhoneHttpCore.kt")
         assertTrue("수신 서버가 토큰을 헤더에서 읽지 않는다", server.contains("""headers["x-clipbridge-token"]"""))
         assertTrue("토큰 비교가 상수 시간 비교가 아니다", server.contains("MessageDigest.isEqual("))
     }
@@ -107,13 +119,13 @@ class SecurityDefaultsTest {
     // ── /health ──────────────────────────────────────────────────────────
 
     @Test fun healthWithoutTokenIsMinimal() {
-        val code = code("ClipServerService.kt")
-        val health = code.substringAfter("""path == "/health"""").substringBefore("return@use\n                    }")
+        val code = code("core/PhoneHttpCore.kt")
+        val health = code.substringAfter("""path == "/health"""").substringBefore("\n            return\n        }")
         val denyAt = health.indexOf("if (!authorized)")
         assertTrue("/health 에 토큰 확인 분기가 없다", denyAt >= 0)
-        val unauth = health.substring(denyAt).substringBefore("return@use")
+        val unauth = health.substring(denyAt).substringBefore("return")
         assertTrue("토큰 없는 /health 응답이 {\"ok\":true} 가 아니다", unauth.contains("\"\"\"{\"ok\":true}\"\"\""))
-        for (secret in listOf("Build.MODEL", "boundTo", "canSendSms", "canReadSms", "canOpenDirectly")) {
+        for (secret in listOf("deviceModel", "boundTo", "canSendSms", "canReadSms", "canOpenDirectly")) {
             assertFalse("토큰 없는 /health 가 $secret 를 준다", unauth.contains(secret))
             assertTrue("$secret 가 토큰 확인보다 먼저 나온다", health.indexOf(secret) > denyAt)
         }

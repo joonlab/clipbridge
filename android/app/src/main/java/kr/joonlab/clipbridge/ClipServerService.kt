@@ -17,13 +17,17 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import kr.joonlab.clipbridge.core.MediaOutcome
+import kr.joonlab.clipbridge.core.PhoneBackend
+import kr.joonlab.clipbridge.core.PhoneHttpCore
+import kr.joonlab.clipbridge.core.PhotoOriginal
+import kr.joonlab.clipbridge.extras.Calls
+import kr.joonlab.clipbridge.extras.Media
 import kr.joonlab.clipbridge.extras.Photos
 import kr.joonlab.clipbridge.extras.Ring
-import kr.joonlab.clipbridge.wire.FileTransfer
-import kr.joonlab.clipbridge.wire.MacApi
 import kr.joonlab.clipbridge.wire.PhoneApi
-import java.io.BufferedInputStream
-import java.io.OutputStream
+import java.io.File
+import java.io.InputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
@@ -47,8 +51,6 @@ class ClipServerService : Service() {
         private const val TAG = "ClipBridge"
         private const val CHANNEL = "clipbridge-server"
         private const val NOTI_ID = 1001
-        private const val MAX_BYTES = 256 * 1024
-        private const val MAX_FILE_BYTES = 2L * 1024 * 1024 * 1024   // 2GB
         /** Tailscale 주소가 없을 때 다시 보는 간격. 망 변화 콜백이 오면 그 전에 깬다. */
         private const val RETRY_MS = 15_000L
         private const val RETRY_SHORT_MS = 5_000L
@@ -206,387 +208,62 @@ class ClipServerService : Service() {
         }
     }
 
-    private fun handle(sock: Socket) {
-        thread {
-            sock.use { s ->
-                try {
-                    s.soTimeout = 10000
-                    val input = BufferedInputStream(s.getInputStream())
-                    val head = readHeaders(input) ?: return@use
-                    val (line, headers) = head
-                    val parts = line.split(" ")
-                    val method = parts.getOrNull(0) ?: ""
-                    val path = parts.getOrNull(1) ?: ""
+    /**
+     * HTTP 처리는 PhoneHttpCore(순수 Kotlin)가 하고, Android 가 있어야 되는 일은 여기서 준다.
+     * JVM 테스트는 같은 PhoneHttpCore 에 가짜 PhoneBackend 를 준다(PhoneHttpCoreTest·PhoneCoreE2ETest).
+     */
+    private val core: PhoneHttpCore by lazy { PhoneHttpCore(AndroidBackend(applicationContext)) { TOKEN } }
 
-                    val out = s.getOutputStream()
+    private fun handle(sock: Socket) = core.accept(sock)
 
-                    val given = headers["x-clipbridge-token"] ?: ""
-                    val authorized = TOKEN.isNotEmpty() && java.security.MessageDigest.isEqual(
-                        given.toByteArray(), TOKEN.toByteArray())
+    private inner class AndroidBackend(private val ctx: Context) : PhoneBackend {
+        override fun deviceModel() = Build.MODEL ?: ""
+        override fun boundTo() = Companion.boundTo
+        override fun canOpenDirectly() = OpenLink.canLaunchDirectly(ctx)
+        override fun canSendSms() = SmsSender.canSend(ctx)
+        override fun canReadSms() = SmsReader.canRead(ctx)
 
-                    if (method == "GET" && path == "/health") {
-                        // 토큰 없이는 «살아 있다»만 알려 준다. 기기 모델·바인딩 주소·권한 상태는
-                        // tailnet 안 다른 기기가 알 필요가 없는 정보라 토큰이 맞을 때만 준다.
-                        if (!authorized) {
-                            reply(out, 200, """{"ok":true}""")
-                            return@use
-                        }
-                        reply(out, 200, PhoneApi.health(
-                            device = Build.MODEL ?: "",
-                            bound = boundTo,
-                            canOpenDirectly = OpenLink.canLaunchDirectly(applicationContext),
-                            canSendSms = SmsSender.canSend(applicationContext),
-                            canReadSms = SmsReader.canRead(applicationContext)))
-                        return@use
-                    }
-                    if (!authorized) {
-                        Log.w(TAG, "토큰 불일치 — ${s.inetAddress?.hostAddress}")
-                        reply(out, 403, PhoneApi.error("forbidden"))
-                        return@use
-                    }
-                    if (method == "GET" && path == "/battery") {
-                        val b = BatteryWatch.read(applicationContext)
-                        if (b == null) reply(out, 500, PhoneApi.error("battery unavailable"))
-                        else reply(out, 200, PhoneApi.battery(b))
-                        return@use
-                    }
-                    if (method == "GET" && path == "/ring") {
-                        val (ringing, left) = Ringer.status()
-                        reply(out, 200, PhoneApi.ringReply(ringing, left))
-                        return@use
-                    }
-                    if (method == "GET" && path == "/media") {
-                        val (access, sessions) = MediaRemote.list(applicationContext)
-                        reply(out, 200, PhoneApi.mediaList(access, sessions))
-                        return@use
-                    }
-                    if (method == "GET" && path.startsWith("/sms")) {
-                        val sq = PhoneApi.parseSmsQuery(path)
-                        val rows = SmsReader.query(applicationContext, sq.limit, sq.q, sq.with)
-                        reply(out, 200, PhoneApi.smsList(SmsReader.canRead(applicationContext), rows))
-                        return@use
-                    }
-                    // 사진 둘러보기(cli/phone-photos). 앨범·쪽·썸네일·원본
-                    if (method == "GET" && path.startsWith("/photos")) {
-                        servePhotos(out, path, headers["range"])
-                        return@use
-                    }
-                    // 지금 폰에 떠 있는 통화(cli/phone-call status)
-                    if (method == "GET" && path == "/call") {
-                        reply(out, 200, PhoneApi.callList(CallWatch.hasListener(), CallWatch.current()))
-                        return@use
-                    }
-                    if (method != "POST") {
-                        reply(out, 404, PhoneApi.error("not found"))
-                        return@use
-                    }
+        override fun setClipboard(text: String) = ClipReceiver.setClipboard(ctx, text)
+        override fun setClipboardImage(png: ByteArray) = ClipImage.put(ctx, png)
+        override fun openLink(text: String) = OpenLink.open(ctx, text)
 
-                    val len = headers["content-length"]?.toLongOrNull() ?: 0L
+        override fun saveDownload(name: String, mime: String, input: InputStream, expected: Long) =
+            PhoneInbox.save(ctx, name, mime, input, expected)
+        override fun partsDir() = File(ctx.cacheDir, "transfer-parts")
+        override fun macBase() = Config.MAC_BASE
 
-                    when (path) {
-                        // 파일은 통째로 메모리에 올리지 않는다 — 소켓에서 바로 흘려 쓴다
-                        "/file" -> {
-                            if (len <= 0 || len > MAX_FILE_BYTES) {
-                                reply(out, 413, PhoneApi.error("bad length"))
-                                return@use
-                            }
-                            val name = PhoneApi.decodeFileName(headers["x-filename"])
-                            val mime = headers["x-mime"] ?: "application/octet-stream"
-                            val (ok, msg) = PhoneInbox.save(
-                                applicationContext, name, mime, input, len)
-                            if (ok) {
-                                lastReceived = "📎 $msg"
-                                notifyState()
-                            }
-                            reply(out, if (ok) 200 else 500, PhoneApi.fileReply(ok, msg))
-                        }
+        override fun notifyCommand(cmd: PhoneApi.NotifyCommand) = NotifyMirror.execute(cmd)
+        override fun callListener() = CallWatch.hasListener()
+        override fun currentCalls() = CallWatch.current()
+        override fun callAction(key: String, action: Calls.Action) = CallWatch.fire(key, action)
+        override fun dial(number: String) = CallWatch.dial(ctx, number)
 
-                        "/open", "/clip" -> {
-                            if (len <= 0 || len > MAX_BYTES) {
-                                reply(out, 413, PhoneApi.error("bad length"))
-                                return@use
-                            }
-                            val buf = ByteArray(len.toInt())
-                            var read = 0
-                            while (read < len) {
-                                val n = input.read(buf, read, len.toInt() - read)
-                                if (n < 0) break
-                                read += n
-                            }
-                            val text = String(buf, 0, read, Charsets.UTF_8)
-
-                            if (path == "/open") {
-                                val (direct, msg) = OpenLink.open(applicationContext, text)
-                                lastReceived = "🔗 ${text.take(34)}"
-                                notifyState()
-                                reply(out, 200, PhoneApi.openReply(direct, msg))
-                            } else {
-                                val ok = ClipReceiver.setClipboard(applicationContext, text)
-                                if (ok) {
-                                    lastReceived = text.take(40).replace("\n", "⏎")
-                                    notifyState()
-                                }
-                                reply(out, if (ok) 200 else 500, PhoneApi.clipReply(ok, text.length))
-                            }
-                        }
-
-                        // 맥 클립보드의 이미지(PNG). FileProvider 주소로 폰 클립보드에 넣는다
-                        "/clip-image" -> {
-                            if (len <= 0 || len > MacApi.MAX_CLIP_IMAGE_BYTES) {
-                                reply(out, 413, PhoneApi.error("bad length"))
-                                return@use
-                            }
-                            val png = readBody(input, len.toInt())
-                            if (png.size.toLong() != len) {
-                                reply(out, 400, PhoneApi.error("incomplete"))
-                                return@use
-                            }
-                            if (!MacApi.isPng(png)) {
-                                reply(out, 415, PhoneApi.error("not png"))
-                                return@use
-                            }
-                            val ok = ClipImage.put(applicationContext, png)
-                            if (ok) {
-                                lastReceived = "🖼 이미지 ${png.size / 1024}KB"
-                                notifyState()
-                            }
-                            reply(out, if (ok) 200 else 500,
-                                if (ok) PhoneApi.clipImageReply(png.size) else PhoneApi.error("clipboard failed"))
-                        }
-
-                        // 맥이 내보낸 파일을 받아 간다(cli/file2phone). 끊기면 맥이 다시 부르고, 받은 자리부터 이어 받는다
-                        "/fetch" -> {
-                            if (len <= 0 || len > MAX_BYTES) {
-                                reply(out, 413, PhoneApi.error("bad length"))
-                                return@use
-                            }
-                            val f = PhoneApi.parseFetch(String(readBody(input, len.toInt()), Charsets.UTF_8))
-                            if (f == null) {
-                                reply(out, 400, PhoneApi.error("bad request"))
-                                return@use
-                            }
-                            // 오래 걸릴 수 있다. 응답은 다 받은 뒤에 간다(맥 CLI 가 기다린다)
-                            val (status, json) = PhoneFetch.run(applicationContext, f)
-                            if (status == 200) {
-                                lastReceived = "📎 ${f.name}"
-                                notifyState()
-                            }
-                            reply(out, status, json)
-                        }
-
-                        // 맥 알림에서 한 답장·버튼·닫기(clipd 가 alerter 결과를 읽고 보낸다)
-                        "/notify/reply", "/notify/action", "/notify/dismiss" -> {
-                            if (len <= 0 || len > MAX_BYTES) {
-                                reply(out, 413, PhoneApi.error("bad length"))
-                                return@use
-                            }
-                            val buf = ByteArray(len.toInt())
-                            var read = 0
-                            while (read < len) {
-                                val n = input.read(buf, read, len.toInt() - read)
-                                if (n < 0) break
-                                read += n
-                            }
-                            val cmd = PhoneApi.parseNotifyCommand(path, String(buf, 0, read, Charsets.UTF_8))
-                            val failure = if (cmd == null) "bad request" else NotifyMirror.execute(cmd)
-                            // 답장 글은 기록하지 않는다
-                            if (failure == null) Log.i(TAG, "맥 알림 명령 ${path.substringAfterLast('/')}")
-                            reply(out, PhoneApi.notifyCommandStatus(failure), PhoneApi.notifyCommandReply(failure))
-                        }
-
-                        // 재생·일시정지·다음·이전(cli/phone-media). 알림 접근이 있어야 된다
-                        "/media" -> {
-                            if (len <= 0 || len > MAX_BYTES) {
-                                reply(out, 413, PhoneApi.error("bad length"))
-                                return@use
-                            }
-                            val cmd = PhoneApi.parseMediaCommand(String(readBody(input, len.toInt()), Charsets.UTF_8))
-                            if (cmd == null) {
-                                reply(out, 400, PhoneApi.error("bad request"))
-                                return@use
-                            }
-                            when (val r = MediaRemote.command(applicationContext, cmd.action, cmd.pkg)) {
-                                is MediaRemote.Result.Ok -> reply(out, 200, PhoneApi.mediaReply(r.pkg, r.action))
-                                is MediaRemote.Result.Fail -> reply(out, PhoneApi.mediaStatus(r.why.code), PhoneApi.error(r.why.code))
-                            }
-                        }
-
-                        // 폰 찾기(cli/phone-ring). 알람 볼륨 최대·손전등 깜빡임, 최대 120초
-                        "/ring" -> {
-                            if (len <= 0 || len > MAX_BYTES) {
-                                reply(out, 413, PhoneApi.error("bad length"))
-                                return@use
-                            }
-                            val cmd = PhoneApi.parseRing(String(readBody(input, len.toInt()), Charsets.UTF_8))
-                            if (cmd == null) {
-                                reply(out, 400, PhoneApi.error("bad request"))
-                                return@use
-                            }
-                            if (cmd.start) {
-                                val left = Ringer.start(applicationContext, Ring.seconds(cmd.seconds))
-                                reply(out, 200, PhoneApi.ringReply(true, left))
-                            } else {
-                                Ringer.stop(Ring.StopReason.MAC)
-                                reply(out, 200, PhoneApi.ringReply(false, 0))
-                            }
-                        }
-
-                        // 맥 알림의 받기·거절·끊기, 또는 cli/phone-call answer|decline|hangup
-                        "/call/action", "/call/dial" -> {
-                            if (len <= 0 || len > MAX_BYTES) {
-                                reply(out, 413, PhoneApi.error("bad length"))
-                                return@use
-                            }
-                            val body = String(readBody(input, len.toInt()), Charsets.UTF_8)
-                            if (path == "/call/action") {
-                                val cmd = PhoneApi.parseCallAction(body)
-                                val failure = if (cmd == null) "bad request" else CallWatch.fire(cmd.first, cmd.second)
-                                if (failure == null) Log.i(TAG, "통화 ${cmd!!.second.wire}")
-                                reply(out, PhoneApi.callStatus(failure), PhoneApi.callReply(failure))
-                            } else {
-                                val number = PhoneApi.parseDial(body)
-                                if (number == null) {
-                                    reply(out, 400, PhoneApi.error("bad number"))
-                                    return@use
-                                }
-                                // 다이얼러에 번호만 채워 연다(ACTION_DIAL). 통화 버튼은 폰에서 누른다
-                                val (opened, note) = CallWatch.dial(applicationContext, number)
-                                lastReceived = "📞 다이얼러"
-                                notifyState()
-                                reply(out, 200, PhoneApi.dialReply(opened, note))
-                            }
-                        }
-
-                        "/sms" -> {
-                            if (len <= 0 || len > MAX_BYTES) {
-                                reply(out, 413, PhoneApi.error("bad length"))
-                                return@use
-                            }
-                            val buf = ByteArray(len.toInt())
-                            var read = 0
-                            while (read < len) {
-                                val n = input.read(buf, read, len.toInt() - read)
-                                if (n < 0) break
-                                read += n
-                            }
-                            val sms = PhoneApi.parseSmsSend(String(buf, 0, read, Charsets.UTF_8))
-                            val (ok, msg) = SmsSender.send(applicationContext, sms.to, sms.text)
-                            if (ok) {
-                                lastReceived = "✉️ ${sms.to}"
-                                notifyState()
-                            }
-                            reply(out, if (ok) 200 else 500, PhoneApi.smsSendReply(ok, msg))
-                        }
-
-                        else -> reply(out, 404, PhoneApi.error("not found"))
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "요청 처리 실패: ${e.message}")
-                }
+        override fun battery() = BatteryWatch.read(ctx)
+        override fun ringStatus() = Ringer.status()
+        override fun ringStart(seconds: Int) = Ringer.start(ctx, seconds)
+        override fun ringStop() { Ringer.stop(Ring.StopReason.MAC) }
+        override fun mediaList() = MediaRemote.list(ctx)
+        override fun mediaCommand(action: Media.Action, pkg: String?): MediaOutcome =
+            when (val r = MediaRemote.command(ctx, action, pkg)) {
+                is MediaRemote.Result.Ok -> MediaOutcome.Ok(r.pkg, r.action)
+                is MediaRemote.Result.Fail -> MediaOutcome.Fail(r.why.code)
             }
-        }
-    }
+        override fun smsQuery(limit: Int, q: String?, with: String?) = SmsReader.query(ctx, limit, q, with)
+        override fun smsSend(to: String, text: String) = SmsSender.send(ctx, to, text)
+        override fun photoAccess() = PhotoLibrary.access(ctx)
+        override fun photoAlbums() = PhotoLibrary.albums(ctx)
+        override fun photoPage(album: String, cursor: Photos.Cursor?, limit: Int) =
+            PhotoLibrary.page(ctx, album, cursor, limit)
+        override fun photoThumbnail(id: String) = PhotoLibrary.thumbnail(ctx, id)
+        override fun photoOriginal(id: String) =
+            PhotoLibrary.original(ctx, id)?.let { PhotoOriginal(it.name, it.mime, it.size, it.open) }
 
-    /** GET /photos… 를 처리한다. 규칙은 extras/Photos.kt, 조회는 PhotoLibrary */
-    private fun servePhotos(out: OutputStream, path: String, range: String?) {
-        val route = Photos.route(path)
-        if (route == null) {
-            reply(out, 400, PhoneApi.error("bad request"))
-            return
+        override fun received(summary: String) {
+            lastReceived = summary
+            notifyState()
         }
-        val ctx = applicationContext
-        val access = PhotoLibrary.access(ctx)
-        val none = access == Photos.Access.NONE
-        when (route) {
-            is Photos.Route.Albums ->
-                reply(out, 200, PhoneApi.photoAlbums(access, if (none) emptyList() else PhotoLibrary.albums(ctx)))
-            is Photos.Route.Page -> {
-                val items = if (none) emptyList() else PhotoLibrary.page(ctx, route.album, route.cursor, route.limit)
-                reply(out, 200, PhoneApi.photoPage(access, items, Photos.nextCursor(items, route.limit)))
-            }
-            is Photos.Route.Thumb -> {
-                if (none) return reply(out, Photos.status("no_access"), PhoneApi.error("no_access"))
-                val jpg = PhotoLibrary.thumbnail(ctx, route.id)
-                    ?: return reply(out, Photos.status("gone"), PhoneApi.error("gone"))
-                replyHead(out, 200, linkedMapOf("Content-Type" to "image/jpeg", "Content-Length" to jpg.size.toString()))
-                out.write(jpg)
-                out.flush()
-            }
-            is Photos.Route.Original -> {
-                if (none) return reply(out, Photos.status("no_access"), PhoneApi.error("no_access"))
-                val o = PhotoLibrary.original(ctx, route.id)
-                    ?: return reply(out, Photos.status("gone"), PhoneApi.error("gone"))
-                val start = Photos.rangeStart(range) ?: 0L
-                if (start > 0 && start >= o.size) return reply(out, Photos.status("bad range"), PhoneApi.error("bad range"))
-                val stream = try { o.open() } catch (_: Exception) { null }
-                    ?: return reply(out, Photos.status("gone"), PhoneApi.error("gone"))
-                stream.use { s ->
-                    FileTransfer.skipFully(s, start)
-                    replyHead(out, if (start > 0) 206 else 200, PhoneApi.photoOriginalHeaders(o.name, o.mime, o.size, start))
-                    val buf = ByteArray(64 * 1024)
-                    var left = o.size - start
-                    while (left > 0) {
-                        val n = s.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        left -= n
-                    }
-                    out.flush()
-                }
-                lastReceived = "🖼 사진 원본 → 맥"
-                notifyState()
-            }
-        }
-    }
-
-    private fun replyHead(out: OutputStream, code: Int, headers: Map<String, String>) {
-        val sb = StringBuilder("HTTP/1.1 $code OK\r\n")
-        headers.forEach { (k, v) -> sb.append(k).append(": ").append(v).append("\r\n") }
-        sb.append("Connection: close\r\n\r\n")
-        out.write(sb.toString().toByteArray(Charsets.UTF_8))
-    }
-
-    /** 본문을 n 바이트까지 읽는다. 연결이 먼저 끝나면 받은 만큼만 */
-    private fun readBody(input: BufferedInputStream, n: Int): ByteArray {
-        val buf = ByteArray(n)
-        var read = 0
-        while (read < n) {
-            val r = input.read(buf, read, n - read)
-            if (r < 0) break
-            read += r
-        }
-        return if (read == n) buf else buf.copyOf(read)
-    }
-
-    /** 요청줄 + 헤더만 읽는다(바디는 남겨둔다). 헤더 키는 소문자로 정규화. */
-    private fun readHeaders(input: BufferedInputStream): Pair<String, Map<String, String>>? {
-        val sb = StringBuilder()
-        var last4 = 0
-        while (true) {
-            val b = input.read()
-            if (b < 0) return null
-            sb.append(b.toChar())
-            last4 = (last4 shl 8) or b
-            if (last4 and 0xFFFFFFFF.toInt() == 0x0D0A0D0A) break
-            if (sb.length > 8192) return null
-        }
-        val lines = sb.toString().split("\r\n")
-        val headers = lines.drop(1).mapNotNull { l ->
-            val i = l.indexOf(':')
-            if (i <= 0) null else l.substring(0, i).trim().lowercase() to l.substring(i + 1).trim()
-        }.toMap()
-        return lines[0] to headers
-    }
-
-    private fun reply(out: OutputStream, code: Int, json: String) {
-        val body = json.toByteArray(Charsets.UTF_8)
-        val head = "HTTP/1.1 $code OK\r\n" +
-            "Content-Type: application/json; charset=utf-8\r\n" +
-            "Content-Length: ${body.size}\r\n" +
-            "Connection: close\r\n\r\n"
-        out.write(head.toByteArray(Charsets.UTF_8))
-        out.write(body)
-        out.flush()
+        override fun info(msg: String) { Log.i(TAG, msg) }
+        override fun warn(msg: String) { Log.w(TAG, msg) }
     }
 
     // ── 알림 ────────────────────────────────────────────────────────────────

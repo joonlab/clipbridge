@@ -410,7 +410,8 @@ class ProtocolFixtureTest {
     }
 
     @Test fun everyPhoneServerRouteHasFixture() {
-        val src = File("src/main/java/kr/joonlab/clipbridge/ClipServerService.kt").readText()
+        // 폰 수신 서버의 경로 처리는 core/PhoneHttpCore.kt 에 있다
+        val src = File("src/main/java/kr/joonlab/clipbridge/core/PhoneHttpCore.kt").readText()
         val routes = HashSet<String>()
         Regex("""path\s*==\s*"(/[^"]*)"""").findAll(src).forEach { routes += it.groupValues[1] }
         Regex("""path\.startsWith\("(/[^"]*)"\)""").findAll(src).forEach { routes += it.groupValues[1] }
