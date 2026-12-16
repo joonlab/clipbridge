@@ -1,0 +1,19 @@
+{
+  "id": "mac.files.head.none",
+  "about": "받은 적 없는 파일이면 404(처음부터 보낸다)",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "HEAD",
+    "path": "/files/57faffba3e95c4143a03f667cfa07fe148b6ef99949fedbab2e43f63300e2282",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "json": null,
+    "headers": {}
+  }
+}

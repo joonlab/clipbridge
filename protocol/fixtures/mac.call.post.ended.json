@@ -1,0 +1,31 @@
+{
+  "id": "mac.call.post.ended",
+  "about": "통화 알림이 사라졌다(끊김·거절·부재중). 맥에 떠 있던 통화 알림을 치운다. shown 은 false",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/call",
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "json": {
+        "key": "0|com.example.dialer|1|null|10002",
+        "pkg": "com.example.dialer",
+        "state": "ended",
+        "name": "지어낸 이름",
+        "number": "12345",
+        "actions": []
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "shown": false
+    }
+  }
+}

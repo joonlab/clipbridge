@@ -9,6 +9,7 @@ object Words {
 
     /** 네트워크 실패 → (짧은 제목, 원인 추정 한 줄). err 는 예외 클래스 이름이나 "HTTP 500" 같은 원문. */
     fun netCause(err: String): Pair<String, String> = when {
+        err.contains("NotPaired") -> "맥과 페어링하지 않았어요" to "앱의 «맥과 페어링»에서 맥에 띄운 QR 을 읽거나 코드를 입력해 주세요."
         err.startsWith("HTTP") -> "맥이 요청을 거절했어요" to "맥의 ClipBridge 서버가 오류를 냈어요($err). 맥에서 서버를 다시 켜 보세요."
         err.contains("Timeout", true) -> "맥이 응답하지 않아요" to "맥이 잠들었거나 노트북이 덮였을 수 있어요. Tailscale 이 양쪽 모두 켜져 있는지 확인해 주세요."
         err.contains("ConnectException", true) || err.contains("refused", true) ->

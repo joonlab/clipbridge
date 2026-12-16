@@ -1,0 +1,21 @@
+{
+  "id": "mac.error.not-found",
+  "about": "없는 경로",
+  "server": "mac",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/nope",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "json": {
+      "ok": false,
+      "error": "not found"
+    }
+  }
+}

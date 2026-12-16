@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# phone-battery — 폰 배터리를 맥에서 본다.
+#
+#   phone-battery            폰에 직접 묻는다. 닿지 않으면 맥 clipd 가 기억한 마지막 보고를 보여 준다
+#   phone-battery --short    한 줄 짧게(예: 📱 57%⚡). 메뉴바 플러그인용
+#   phone-battery --json     받은 JSON 그대로
+#
+# 폰 앱은 퍼센트·충전 상태가 바뀔 때마다 맥 clipd 에 알린다(POST /battery).
+# 충전 중이 아닌데 15% 이하로 내려가면 맥 알림이 한 번 뜬다(CLIPBRIDGE_BATTERY_LOW 로 바꾼다).
+set -uo pipefail
+CB_DIR="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
+. "$CB_DIR/clipbridge-env.sh"
+X="$CB_DIR/_phone_extras.py"
+
+SHORT=""; JSON=0
+for a in "$@"; do
+  case "$a" in
+    --short) SHORT="--short" ;;
+    --json) JSON=1 ;;
+    -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) printf '모르는 옵션: %s\n' "$a" >&2; exit 2 ;;
+  esac
+done
+
+# 토큰은 명령 인자에 싣지 않는다(printf 는 셸 내장, curl 은 -H @파일 로 읽는다)
+phone_tok() { printf 'X-ClipBridge-Token: %s\n' "$PHONE_TOKEN"; }
+mac_tok()   { printf 'X-ClipBridge-Token: %s\n' "$TOKEN"; }
+
+if [ -n "$PHONE" ] && [ -n "$PHONE_TOKEN" ]; then
+  resp=$(curl -s -m 3 -H @<(phone_tok) "http://$PHONE:$PHONE_PORT/battery") || resp=""
+  if printf '%s' "$resp" | python3 "$X" is-ok; then
+    [ "$JSON" -eq 1 ] && { printf '%s\n' "$resp"; exit 0; }
+    printf '%s' "$resp" | python3 "$X" battery --source phone $SHORT; exit $?
+  fi
+fi
+
+# 폰에 닿지 않으면 맥 clipd 가 받은 마지막 값
+if [ -n "$MAC" ] && [ -n "$TOKEN" ]; then
+  resp=$(curl -s -m 3 -H @<(mac_tok) "http://$MAC:$MAC_PORT/battery") || resp=""
+  if printf '%s' "$resp" | python3 "$X" is-ok; then
+    [ "$JSON" -eq 1 ] && { printf '%s\n' "$resp"; exit 0; }
+    printf '%s' "$resp" | python3 "$X" battery --source mac $SHORT; exit $?
+  fi
+fi
+
+[ -n "$SHORT" ] && { echo "📱 ?"; exit 1; }
+echo "폰에도 맥 clipd 에도 닿지 않았다(설정: $CLIPBRIDGE_CONFIG)" >&2
+exit 1

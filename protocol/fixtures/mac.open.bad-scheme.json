@@ -1,0 +1,30 @@
+{
+  "id": "mac.open.bad-scheme",
+  "about": "file:·javascript:·vscode: 처럼 맥에서 파일을 열거나 코드를 돌리는 스킴은 설정에 넣어도 열지 않는다(blocked scheme)",
+  "server": "mac",
+  "client": "phone-app",
+  "setup": {
+    "open_schemes": "file,zoommtg"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/open",
+    "headers": {
+      "Content-Type": "text/plain; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "text": "file:///etc/hosts"
+    }
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "ok": false,
+      "error": "blocked scheme"
+    }
+  },
+  "effect": {
+    "mac_opened": null
+  }
+}

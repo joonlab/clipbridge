@@ -1,0 +1,27 @@
+{
+  "id": "mac.clip-image.not-png",
+  "about": "PNG 서명으로 시작하지 않으면 415",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/clip-image",
+    "headers": {
+      "Content-Type": "image/png",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "text": "not a png"
+    }
+  },
+  "response": {
+    "status": 415,
+    "json": {
+      "ok": false,
+      "error": "not png"
+    }
+  },
+  "effect": {
+    "mac_clipboard_image": null
+  }
+}

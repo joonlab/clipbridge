@@ -17,7 +17,7 @@ adb disconnect <그 항목>
 
 ```bash
 clip2phone status              # watch:true 인가 · phone_reachable 인가
-. ~/.config/clipbridge/clipbridge.env && curl -s "http://$CLIPBRIDGE_PHONE_HOST:8788/health"
+. ~/.config/clipbridge/clipbridge.env && curl -s -H "X-ClipBridge-Token: $CLIPBRIDGE_TOKEN" "http://$CLIPBRIDGE_PHONE_HOST:8788/health"
 tail -5 ~/.local/state/clipbridge/clipd.log
 ```
 | 로그 | 뜻 |
@@ -41,7 +41,7 @@ MediaStore 는 `DISPLAY_NAME` 의 확장자가 `MIME_TYPE` 과 어긋나면 **�
 
 ## "링크가 폰에서 안 열린다"
 
-`GET /health` 의 `canOpenDirectly` 를 본다.
+`GET /health`(토큰 헤더를 붙여서)의 `canOpenDirectly` 를 본다.
 - `false` → 고우선 알림으로 가고 **탭 한 번**이면 열린다(정상)
 - 바로 열리게 하려면 `adb shell appops set kr.joonlab.clipbridge SYSTEM_ALERT_WINDOW allow`
 

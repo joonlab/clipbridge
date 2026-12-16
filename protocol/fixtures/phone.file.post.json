@@ -1,0 +1,29 @@
+{
+  "id": "phone.file.post",
+  "about": "맥에서 폰으로 파일(cli/file2phone). 이름은 URL 인코딩, X-Mime 은 MIME 형식",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/file",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "X-Filename": "%EB%A7%A5%EC%97%90%EC%84%9C+%EB%B3%B4%EB%82%B8+%ED%91%9C.csv",
+      "X-Mime": "text/csv",
+      "Content-Type": "application/octet-stream"
+    },
+    "body": {
+      "text": "이름,값\n가,1\n"
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "saved": "<string>"
+    }
+  },
+  "effect": {
+    "phone_file_name": "맥에서 보낸 표.csv"
+  }
+}

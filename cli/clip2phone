@@ -20,7 +20,7 @@ die() { printf '%s\n' "$1" >&2; exit 1; }
 case "${1-}" in
   on|off)
     cb_need mac token
-    out=$(curl -s -m 5 -X POST -H "X-ClipBridge-Token: $TOKEN" "http://$MAC:8787/watch" --data-binary "$1") \
+    out=$(curl -s -m 5 -X POST -H @<(cb_mac_tok) "http://$MAC:$MAC_PORT/watch" --data-binary "$1") \
       || die "clipd 에 못 닿는다 — launchctl list | grep clipd"
     if [ "$1" = on ]; then echo "자동 동기화 켬 — 맥에서 복사하면 폰에 들어간다"
     else echo "자동 동기화 끔 — clip2phone 으로만 보낸다"; fi
@@ -28,8 +28,8 @@ case "${1-}" in
 
   status)
     cb_need mac phone token
-    w=$(curl -s -m 5 -H "X-ClipBridge-Token: $TOKEN" "http://$MAC:8787/watch") || die "clipd 에 못 닿는다"
-    h=$(curl -s -m 4 "http://$PHONE:8788/health" 2>/dev/null)
+    w=$(curl -s -m 5 -H @<(cb_mac_tok) "http://$MAC:$MAC_PORT/watch") || die "clipd 에 못 닿는다"
+    h=$(curl -s -m 4 -H @<(cb_phone_tok) "http://$PHONE:$PHONE_PORT/health" 2>/dev/null)
     echo "clipd  : $w"
     echo "폰     : ${h:-❌ 안 닿음 (폰 절전·Tailscale·ClipBridge 수신 서버 확인)}"
     exit 0 ;;
@@ -51,8 +51,8 @@ fi
 cb_need phone token
 
 # 폰에 바로 쏜다. clipd 를 거치지 않으므로 clipd 가 죽어 있어도 동작한다.
-resp=$(printf '%s' "$text" | curl -s -m 6 -X POST "http://$PHONE:8788/clip" \
-  -H "X-ClipBridge-Token: $TOKEN" \
+resp=$(printf '%s' "$text" | curl -s -m 6 -X POST "http://$PHONE:$PHONE_PORT/clip" \
+  -H @<(cb_phone_tok) \
   -H "Content-Type: text/plain; charset=utf-8" \
   --data-binary @-) || die "폰에 못 닿는다 — 화면을 한 번 켜 보고, ClipBridge 알림이 있는지 확인"
 

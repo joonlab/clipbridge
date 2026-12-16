@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""clipbridge-pair — 폰 앱과 맥을 페어링한다(QR 또는 코드 직접 입력).
+
+  clipbridge-pair              새 페어링: 기기 토큰과 일회용 코드(120초)를 만들고 QR 을 보여 준다
+  clipbridge-pair --no-wait    QR 만 보여 주고 바로 끝낸다(확정은 clipd 가 받는다)
+  clipbridge-pair --show-uri   QR 아래에 URI 원문도 찍는다(주소·포트·코드뿐이다)
+  clipbridge-pair list         페어링한 기기 목록
+  clipbridge-pair remove <id>  기기를 지운다(그 기기 토큰은 바로 막힌다)
+  clipbridge-pair cancel       대기 중인 페어링을 취소한다
+
+폰에서: ClipBridge › 맥과 페어링 › QR 스캔. 카메라를 못 쓰면 «코드 직접 입력»에
+맥 주소와 코드를 넣는다. 확정은 맥에서 돌고 있는 clipd 가 받으므로 clipd 가 떠 있어야 한다.
+QR 과 이 명령의 출력에는 토큰이 없다. 토큰은 폰이 코드를 맞게 내밀었을 때 clipd 응답으로만 건넨다.
+그래서 맥 화면을 찍은 사진이나 터미널 스크롤 기록에서 토큰을 얻을 수 없다.
+저장 위치는 ~/.config/clipbridge/ (CLIPBRIDGE_CONFIG 의 폴더), 파일 권한 600.
+"""
+import argparse
+import datetime
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+# 파이프·로그 파일로 돌려도 코드 줄이 바로 보이게(기다리는 동안 버퍼에 갇히지 않게)
+try:
+    sys.stdout.reconfigure(line_buffering=True)
+except AttributeError:
+    pass
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "server"))
+import pairing  # noqa: E402
+
+PORT = 8787
+
+
+def load_env():
+    """clipbridge.env 를 읽는다(clipd 와 같은 규칙). 환경변수가 이긴다."""
+    path = os.environ.get("CLIPBRIDGE_CONFIG", os.path.expanduser("~/.config/clipbridge/clipbridge.env"))
+    cfg = {}
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                cfg[k.replace("export ", "").strip()] = v.strip().strip('"').strip("'")
+    except FileNotFoundError:
+        pass
+    cfg.update({k: v for k, v in os.environ.items() if k.startswith("CLIPBRIDGE_")})
+    return cfg
+
+
+def mac_host(cfg):
+    host = cfg.get("CLIPBRIDGE_MAC_HOST", "").strip()
+    if host:
+        return host
+    ts = shutil.which("tailscale") or "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+    try:
+        out = subprocess.run([ts, "ip", "-4"], capture_output=True, text=True, timeout=5).stdout.split()
+        return out[0] if out else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def show_qr(uri):
+    """qrencode → 파이썬 qrcode 모듈 순으로 시도. URI 는 명령 인자가 아니라 stdin 으로 넘긴다(ps 에 안 보이게)."""
+    if shutil.which("qrencode"):
+        r = subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "2"], input=uri.encode())
+        if r.returncode == 0:
+            return True
+    try:
+        import qrcode  # type: ignore
+    except ImportError:
+        return False
+    q = qrcode.QRCode(border=2)
+    q.add_data(uri)
+    q.make(fit=True)
+    q.print_ascii(invert=True)
+    return True
+
+
+def cmd_new(args, store, cfg):
+    host = mac_host(cfg)
+    if not pairing.valid_host(host):
+        sys.exit("맥의 Tailscale 주소를 모르거나 tailnet 주소(100.64.0.0/10·MagicDNS 이름)가 아니다 — "
+                 "~/.config/clipbridge/clipbridge.env 의 CLIPBRIDGE_MAC_HOST 를 확인하거나 Tailscale 을 켤 것")
+    code, _token, expires = store.start(host, PORT)
+    uri = pairing.build_uri(host, PORT, code)       # 토큰은 넣지 않는다
+    print("폰의 ClipBridge › 맥과 페어링 › QR 스캔으로 아래 코드를 읽으세요.\n")
+    if not show_qr(uri):
+        print("(QR 을 그릴 도구가 없다: brew install qrencode 를 하면 QR 이 나온다)\n")
+    print(f"  맥 주소  {host}:{PORT}")
+    print(f"  코드     {pairing.format_code(code)}   ({pairing.CODE_TTL}초 동안, 한 번만 쓸 수 있다)")
+    print("  카메라를 못 쓰면 «코드 직접 입력»에 위 주소와 코드를 넣는다.")
+    if args.show_uri:
+        print(f"\n  {uri}")
+    if args.no_wait:
+        return
+    print("\n폰에서 확정하기를 기다린다… (Ctrl-C 로 취소)")
+    started = time.time()
+    try:
+        while time.time() < expires:
+            time.sleep(1)
+            if store.pending() is None:
+                dev = store.latest()
+                if dev and dev.get("paired_at", 0) >= started - 1:
+                    print(f"✅ 페어링 완료: {dev['name']} (id {dev['id']}, 주소 {dev.get('host') or '?'})")
+                    return
+                print("대기 기록이 사라졌다(틀린 코드를 여러 번 넣었거나 다른 페어링이 시작됨). 다시 실행할 것.")
+                sys.exit(1)
+    except KeyboardInterrupt:
+        store.cancel()
+        print("\n취소했다.")
+        sys.exit(130)
+    store.cancel()
+    print("⏱ 시간이 지나 코드가 만료됐다. 다시 실행할 것.")
+    sys.exit(1)
+
+
+def cmd_list(store):
+    devs = store.devices()
+    if not devs:
+        print("페어링한 기기가 없다. clipbridge-pair 로 페어링할 것.")
+        return
+    latest = store.latest()
+    for d in devs:
+        when = datetime.datetime.fromtimestamp(d.get("paired_at", 0)).strftime("%Y-%m-%d %H:%M")
+        mark = " (맥→폰 전송에 씀)" if d is latest else ""
+        print(f"{d['id']}  {d.get('name', '?'):<20} {d.get('host') or '?':<16} {when}{mark}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="ClipBridge 폰 페어링")
+    ap.add_argument("cmd", nargs="?", default="new", choices=["new", "list", "remove", "cancel"])
+    ap.add_argument("id", nargs="?")
+    ap.add_argument("--no-wait", action="store_true")
+    ap.add_argument("--show-uri", action="store_true")
+    args = ap.parse_args()
+    cfg = load_env()
+    store = pairing.PairStore(pairing.config_dir(cfg))
+    if args.cmd == "new":
+        cmd_new(args, store, cfg)
+    elif args.cmd == "list":
+        cmd_list(store)
+    elif args.cmd == "remove":
+        if not args.id:
+            sys.exit("지울 기기 id 를 줄 것 (clipbridge-pair list)")
+        print("지웠다." if store.remove(args.id) else "그런 id 가 없다.")
+    elif args.cmd == "cancel":
+        store.cancel()
+        print("대기 중인 페어링을 지웠다.")
+
+
+if __name__ == "__main__":
+    main()

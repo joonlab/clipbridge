@@ -1,0 +1,27 @@
+{
+  "id": "mac.clip-image.post",
+  "about": "폰 클립보드의 이미지(PNG)를 맥 클립보드로",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/clip-image",
+    "headers": {
+      "Content-Type": "image/png",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMwTpsJAAICATNWh+JUAAAAAElFTkSuQmCC"
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "bytes": 69
+    }
+  },
+  "effect": {
+    "mac_clipboard_image": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMwTpsJAAICATNWh+JUAAAAAElFTkSuQmCC"
+  }
+}

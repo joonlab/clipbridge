@@ -1,0 +1,29 @@
+{
+  "id": "phone.media.no-access",
+  "about": "ClipBridge 알림 접근이 꺼져 있어 세션을 읽을 수 없다",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/media",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "action": "play"
+      }
+    }
+  },
+  "response": {
+    "status": 503,
+    "json": {
+      "ok": false,
+      "error": "no_access"
+    }
+  },
+  "effect": {
+    "sessions": null
+  }
+}

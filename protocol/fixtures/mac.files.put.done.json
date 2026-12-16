@@ -1,0 +1,45 @@
+{
+  "id": "mac.files.put.done",
+  "about": "남은 조각. 다 받으면 SHA-256 이 id 와 같은지 보고 받은 파일 폴더로 옮긴다",
+  "server": "mac",
+  "client": "phone-app",
+  "setup": {
+    "upload_part": {
+      "id": "57faffba3e95c4143a03f667cfa07fe148b6ef99949fedbab2e43f63300e2282",
+      "text": "resume-fixture "
+    }
+  },
+  "request": {
+    "method": "PUT",
+    "path": "/files/57faffba3e95c4143a03f667cfa07fe148b6ef99949fedbab2e43f63300e2282",
+    "headers": {
+      "Content-Type": "application/octet-stream",
+      "Content-Range": "bytes 15-52/53",
+      "X-Filename": "%EC%9D%B4%EC%96%B4%EB%B0%9B%EA%B8%B0+%ED%91%9C%EB%B3%B8.txt",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "text": "0123456789\n이어받기 표본 파일\n"
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "done": true,
+      "offset": 53,
+      "saved": "이어받기 표본.txt",
+      "sha256": "57faffba3e95c4143a03f667cfa07fe148b6ef99949fedbab2e43f63300e2282"
+    }
+  },
+  "effect": {
+    "inbox_file": {
+      "name": "이어받기 표본.txt",
+      "text": "resume-fixture 0123456789\n이어받기 표본 파일\n"
+    },
+    "upload_offset": {
+      "id": "57faffba3e95c4143a03f667cfa07fe148b6ef99949fedbab2e43f63300e2282",
+      "offset": null
+    }
+  }
+}

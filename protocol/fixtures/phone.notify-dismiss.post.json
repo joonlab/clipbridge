@@ -1,0 +1,31 @@
+{
+  "id": "phone.notify-dismiss.post",
+  "about": "맥 알림의 닫기 버튼을 눌렀다. 폰 알림도 지운다(cancelNotification)",
+  "server": "phone",
+  "client": "clipd",
+  "setup": {
+    "alerter_output": {
+      "activationType": "closed",
+      "activationValue": "닫기"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "path": "/notify/dismiss",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "key": "0|com.example.chat|7|null|10001"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true
+    }
+  }
+}

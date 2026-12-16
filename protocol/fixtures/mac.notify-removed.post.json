@@ -1,0 +1,26 @@
+{
+  "id": "mac.notify-removed.post",
+  "about": "폰에서 알림이 지워졌다. 맥에 떠 있는 같은 알림(key)을 치운다. closed 는 떠 있던 것이 있었는지",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/notify-removed",
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "json": {
+        "key": "0|com.example.chat|7|null|10001"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "closed": "<bool>"
+    }
+  }
+}

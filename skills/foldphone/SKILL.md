@@ -11,14 +11,15 @@ description: >-
   "폰 문자 검색", "폰에서 온 파일") (3) 폰 화면·카메라를 쓰거나("폰 화면 띄워줘", "폰 미러링",
   "폰을 보조 모니터로", "폰 카메라 웹캠으로", "줌에 폰 카메라") (4) 폰에 앱을 설치하거나 권한을 주거나
   ("앱 폰에 깔아줘", "adb로 권한", "폰에 APK") (5) 폰이 안 잡힐 때("adb 끊겼어", "폰 연결 안 돼") (6) 폰 홈 화면을 정리할 때("아이콘 폴더로 정리", "홈 화면 정리",
-  "폴더 만들어", "빈 페이지 지워") 요청하는 모든 경우. "foldphone"이라고 부르지 않아도 발동한다.
+  "폴더 만들어", "빈 페이지 지워") (7) 폰 사진·동영상을 맥에서 보거나 받을 때("폰 사진 맥으로", "폰 동영상 받아줘", "폰 앨범 보여줘")
+  (8) 폰 전화를 맥에서 받거나 끊거나 걸 때("전화 받아줘", "폰으로 전화 걸어줘") 요청하는 모든 경우. "foldphone"이라고 부르지 않아도 발동한다.
   (안드로이드 **앱을 새로 만드는** 일은 이 스킬 범위가 아니다.)
 ---
 
 # foldphone — 폴드8을 맥에서 다루기
 
 > 확인한 기기 Galaxy Z Fold 8 (Android 17/API 37) · 맥 ↔ 폰은 Tailscale 로 잇는다.
-> 주소·토큰은 `~/.config/clipbridge/clipbridge.env` (`CLIPBRIDGE_MAC_HOST` · `CLIPBRIDGE_PHONE_HOST` · `CLIPBRIDGE_TOKEN`).
+> 주소·토큰은 `~/.config/clipbridge/clipbridge.env` (`CLIPBRIDGE_MAC_HOST` · `CLIPBRIDGE_PHONE_HOST` · `CLIPBRIDGE_TOKEN`). 폰 토큰은 페어링으로 받는다: `clipbridge-pair`(목록 `list`, 지우기 `remove <id>`).
 > 코드는 이 저장소(`$CLIPBRIDGE_REPO` 로 적는다), CLI 는 `cli/install.sh` 로 `~/.local/bin` 에 링크돼 있다는 전제다. 만들기 전에 아래 표부터 볼 것.
 
 ## 1. 먼저 이 표에서 찾는다 — 대개 이미 있다
@@ -27,9 +28,15 @@ description: >-
 |---|---|
 | 텍스트를 폰으로 | **자동** (맥에서 복사하면 1~2초 안에 폰 클립보드에). 수동은 `clip2phone [텍스트]` |
 | 자동 동기화 끄기/켜기 | `clip2phone off` / `on` / `status` |
-| 파일을 폰으로 | `file2phone <파일…>` → 폰 「다운로드」 + 알림 |
+| 파일을 폰으로 | `file2phone <파일…>` → 폰 「다운로드」 + 알림. 끊기면 다시 실행해도 받은 자리부터 이어 받는다 |
+| 이미지를 폰 클립보드로 | **자동** (맥에서 이미지를 복사하면 PNG 로 폰 클립보드에, 10MB 까지) |
 | 링크를 폰에서 열기 | `link2phone [url]` (인자 없으면 클립보드의 URL) |
 | 폰 알림을 맥에서 | `phone-notify status\|apps\|deny <pkg>\|allow <pkg>\|only\|setup` |
+| 폰 배터리 | `phone-battery` · `phone-battery --short` |
+| 폰 음악·영상 | `phone-media` · `phone-media toggle\|play\|pause\|next\|prev [--app <패키지>]` |
+| 폰 찾기(벨) | `phone-ring` · `phone-ring -s 60` · `phone-ring stop` · `phone-ring status` |
+| 폰 사진·동영상 보기·받기 | `phone-photos albums` · `phone-photos list [앨범id] [--kind photo\|video\|all] [--limit N] [--cursor 커서]` · `phone-photos get <id>… [-o 폴더]` · `phone-photos thumb <id>` |
+| 폰 통화 | `phone-call status` · `phone-call answer\|decline\|hangup` · `phone-call <번호>`(다이얼러에 번호만 채움, 통화 버튼은 폰에서) |
 | 문자 읽기·검색 | `phone-sms` · `phone-sms read <번호>` · `phone-sms search <키워드>` |
 | 문자 보내기 | `phone-sms send [-y] <번호> <내용>` ⚠️ **사용자 승인 없이 보내지 말 것** |
 | 폰 화면 미러링 | `phone` · `phone off`(폰 화면 끈 채) · `phone light` · `phone stop` |
@@ -66,8 +73,9 @@ adb shell pm grant kr.joonlab.clipbridge android.permission.SEND_SMS        # �
 지금 무엇이 켜져 있는지는 **폰이 직접 알려준다**:
 ```bash
 . ~/.config/clipbridge/clipbridge.env
-curl -s "http://$CLIPBRIDGE_PHONE_HOST:8788/health"
+curl -s -H "X-ClipBridge-Token: $CLIPBRIDGE_TOKEN" "http://$CLIPBRIDGE_PHONE_HOST:8788/health"
 # {"ok":true,"device":"<모델명>","canOpenDirectly":…,"canSendSms":…,"canReadSms":…}
+# 토큰 헤더가 없으면 {"ok":true} 만 돌아온다
 ```
 
 ## 4. 반드시 지킬 것 — 전부 실측으로 데인 것들

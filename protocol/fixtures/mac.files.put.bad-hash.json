@@ -1,0 +1,32 @@
+{
+  "id": "mac.files.put.bad-hash",
+  "about": "다 받았는데 내용의 SHA-256 이 id 와 다르면 버리고 422",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "PUT",
+    "path": "/files/9d9d56051b7344b869e54a8ecebf1b39f21fe2449222bbdd135e9a608b216738",
+    "headers": {
+      "Content-Type": "application/octet-stream",
+      "Content-Range": "bytes 0-52/53",
+      "X-Filename": "%EC%9D%B4%EC%96%B4%EB%B0%9B%EA%B8%B0+%ED%91%9C%EB%B3%B8.txt",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "text": "resume-fixture 0123456789\n이어받기 표본 파일\n"
+    }
+  },
+  "response": {
+    "status": 422,
+    "json": {
+      "ok": false,
+      "error": "sha256 mismatch"
+    }
+  },
+  "effect": {
+    "upload_offset": {
+      "id": "9d9d56051b7344b869e54a8ecebf1b39f21fe2449222bbdd135e9a608b216738",
+      "offset": null
+    }
+  }
+}

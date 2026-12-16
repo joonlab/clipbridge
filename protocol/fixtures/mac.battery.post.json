@@ -1,0 +1,37 @@
+{
+  "id": "mac.battery.post",
+  "about": "폰 배터리가 바뀌었다(앱 BatteryWatch). 퍼센트·충전 상태가 바뀔 때와 30분마다 보낸다. low 는 이번 값으로 «배터리 부족» 알림을 띄웠는지",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/battery",
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "json": {
+        "level": 57,
+        "charging": false,
+        "plugged": "none",
+        "temp_c": 31.5
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "low": false
+    }
+  },
+  "effect": {
+    "mac_battery": {
+      "level": 57,
+      "charging": false,
+      "plugged": "none",
+      "temp_c": 31.5
+    }
+  }
+}

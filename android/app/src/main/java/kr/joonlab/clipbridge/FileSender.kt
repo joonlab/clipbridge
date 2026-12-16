@@ -3,16 +3,17 @@ package kr.joonlab.clipbridge
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
+import kr.joonlab.clipbridge.wire.FileTransfer
+import kr.joonlab.clipbridge.wire.MacApi
+import kr.joonlab.clipbridge.wire.MacClient
+import kr.joonlab.clipbridge.wire.UploadSource
 
 /**
  * 공유받은 파일을 맥(clipd)으로 올린다.
  *
  * 텍스트와 달리 파일 공유에는 클립보드 같은 OS 제한이 없다 — 공유 인텐트로 넘어온
  * URI 를 ContentResolver 로 읽으면 그만이다. 대용량이 메모리에 통째로 올라가지 않게
- * setFixedLengthStreamingMode 로 흘려보낸다.
+ * 흘려보내고, 끊기면 이어 보낸다(wire/FileTransfer).
  */
 object FileSender {
 
@@ -65,30 +66,42 @@ object FileSender {
         return "폰-$stamp.$ext"
     }
 
-    /** 성공하면 null, 실패하면 사람이 읽을 에러 문구를 돌려준다. */
-    fun send(cr: ContentResolver, uri: Uri): String? = try {
+    /**
+     * 성공하면 null, 실패하면 사람이 읽을 에러 문구를 돌려준다.
+     *
+     * 먼저 파일을 한 번 읽어 SHA-256 을 낸다. 그 값이 파일 id 라서, 망이 끊겨 다시 공유해도
+     * 맥이 가진 자리(HEAD /files/<id>)부터 이어 보내고, 맥은 다 받은 뒤 해시가 맞을 때만 파일로 둔다.
+     * 두 번째 열기가 실패하거나 길이가 다르거나 보내는 중에 내용이 바뀌면, cacheDir 에 복사하면서 해시를 다시 내고
+     * 복사본에서 보낸다. 복사본은 보낸 뒤 지운다(wire/UploadSource).
+     * 맥이 예전 clipd(이어받기 없음)면 예전처럼 POST /file 로 한 번에 보낸다.
+     */
+    fun send(cr: ContentResolver, uri: Uri, cacheDir: java.io.File): String? = try {
         val m = meta(cr, uri)
-        val conn = (URL("${Config.MAC_BASE}/file").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            doOutput = true
-            connectTimeout = 10_000
-            readTimeout = 300_000          // 대용량도 버티게 넉넉히
-            setRequestProperty("Content-Type", "application/octet-stream")
-            setRequestProperty("X-Filename", URLEncoder.encode(m.name, "UTF-8"))
-            setRequestProperty(Config.TOKEN_HEADER, Config.TOKEN)
-            if (m.size >= 0) setFixedLengthStreamingMode(m.size)
-            else setChunkedStreamingMode(0)
+        val mac = MacClient(Config.MAC_BASE)
+        val token = Config.TOKEN
+        UploadSource.prepare({ cr.openInputStream(uri) }, cacheDir).use { src ->
+            if (src.size == 0L || src.size > FileTransfer.MAX_FILE_BYTES) {
+                legacy(src, mac, token, m.name)
+            } else try {
+                FileTransfer.uploadSource(mac, token, m.name, src)
+                null
+            } catch (_: FileTransfer.LegacyServer) {
+                legacy(src, mac, token, m.name)
+            }
         }
-
-        cr.openInputStream(uri).use { input ->
-            if (input == null) throw IllegalStateException("스트림 열기 실패")
-            conn.outputStream.use { out -> input.copyTo(out, 64 * 1024) }
-        }
-
-        val code = conn.responseCode
-        conn.disconnect()
-        if (code == 200) null else "HTTP $code"
+    } catch (e: FileTransfer.Fatal) {
+        "HTTP ${e.status}"
     } catch (e: Exception) {
         "${e.javaClass.simpleName}"
+    }
+
+    /** 예전 clipd 용 POST /file. 끊기면 처음부터다 */
+    private fun legacy(src: UploadSource, mac: MacClient, token: String, name: String): String? {
+        val r = src.open(0).use { input ->
+            // 읽기 상한 300초: 대용량도 버티게 넉넉히
+            mac.sendStream("POST", "/file", MacApi.fileHeaders(token, name), input, src.size,
+                connectMs = 10_000, readMs = 300_000)
+        }
+        return if (r.status == 200) null else "HTTP ${r.status}"
     }
 }

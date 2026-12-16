@@ -1,0 +1,36 @@
+{
+  "id": "mac.battery.get",
+  "about": "폰이 마지막으로 보고한 배터리(cli/phone-battery 가 폰에 직접 못 닿을 때). age_s 는 받은 뒤 지난 초",
+  "server": "mac",
+  "client": "mac-cli",
+  "setup": {
+    "battery": {
+      "level": 80,
+      "charging": true,
+      "plugged": "usb",
+      "temp_c": 30.0
+    }
+  },
+  "request": {
+    "method": "GET",
+    "path": "/battery",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "battery": {
+        "level": 80,
+        "charging": true,
+        "plugged": "usb",
+        "temp_c": 30.0,
+        "received_at": "<int>"
+      },
+      "age_s": "<int>"
+    }
+  }
+}

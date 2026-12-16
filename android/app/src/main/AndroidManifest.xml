@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Tailscale 주소가 생기거나 바뀌는 것을 알아채 그 주소로 다시 연다 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 켜 두면 백그라운드에서도 링크를 바로 열 수 있다(BAL 제한 해제) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -15,8 +17,26 @@
     <!-- 읽기 전용 조회 (맥에서 문자 검색·확인) -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 맥에서 폰 사진·동영상을 둘러본다(cli/phone-photos, 런타임 승인 필요). 읽기만 하고 소리 파일 권한은 받지 않는다.
+         Android 14+ 에서 «선택한 사진만»을 고르면 VISUAL_USER_SELECTED 로 고른 사진·동영상만 보인다 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- 통화: 받기·거절·끊기는 통화 알림의 PendingIntent 를 쓴다(알림 접근, 전화 권한 없음).
+         맥에서 걸기는 «전화 걸기»(CALL_PHONE, 런타임 승인)가 있으면 바로 걸고(ACTION_CALL), 없으면 다이얼러에 번호만 채운다(ACTION_DIAL).
+         통화 상태·통화 기록을 읽는 권한(READ_PHONE_STATE·READ_CALL_LOG)은 받지 않는다 -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- CALL_PHONE 은 telephony 기능을 «필수»로 끌어들인다. 전화가 없는 태블릿에도 설치되게 선택으로 둔다 -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <!-- 맥과 페어링할 때 QR 을 읽는다(런타임 승인 필요). 카메라가 없어도 코드 직접 입력으로 된다 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- allowBackup=false: 페어링 토큰을 푸는 Keystore 키는 백업되지 않아, 복원해도 쓸 수 없는 값만 옮겨진다 -->
     <application
+        android:name=".ClipBridgeApp"
+        android:allowBackup="false"
         android:label="ClipBridge"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -88,10 +108,37 @@
             </intent-filter>
         </activity>
 
-        <!-- 맥 → 폰 클립보드 주입. 쓰기는 포커스 제약을 안 받는다(2026-09-21 실측) -->
+        <!-- 공유 시트 «맥에서 열기»: 글 안의 http·https 주소를 맥 기본 브라우저로 연다. 웹 주소가 없으면 앱 주소를 보내고, 열지는 맥 설정이 정한다(ShareActivity 가 처리) -->
+        <activity-alias
+            android:name=".OpenOnMac"
+            android:targetActivity=".ShareActivity"
+            android:exported="true"
+            android:label="맥에서 열기">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 맥에서 받은 클립보드 이미지를 content:// 로 내준다(ClipImage). exported=false 라 다른 앱은
+             클립보드에 들어간 주소에 한해 잠깐 받은 읽기 권한으로만 연다 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- 맥 → 폰 클립보드 주입. 쓰기는 포커스 제약을 안 받는다(2026-09-21 실측)
+             exported=false: 이 방송을 보내는 곳이 없다(맥 CLI·clipd 는 수신 서버 POST /clip 을 쓴다).
+             열어 두면 같은 폰의 다른 앱이 클립보드를 덮어쓸 수 있어 닫았다. -->
         <receiver
             android:name=".ClipReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="kr.joonlab.clipbridge.SET_CLIP" />
             </intent-filter>

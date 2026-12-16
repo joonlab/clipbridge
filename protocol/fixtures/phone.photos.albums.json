@@ -1,0 +1,45 @@
+{
+  "id": "phone.photos.albums",
+  "about": "폰 사진·동영상 앨범 목록(cli/phone-photos albums). 맨 앞은 전체(id all, 이름은 고른 종류에 맞춤), 그다음은 최근에 항목이 들어온 앨범 순. 같은 폴더의 사진·동영상은 한 앨범으로 센다. ?kind=photo|video 로 종류를 고를 수 있고 빼면 둘 다. id 는 MediaStore BUCKET_ID, cover 는 가장 최근 항목 id. access 는 full·partial(Android 14+ 에서 고른 것만)·none(권한 없음, albums 는 빈 배열), readable 은 지금 권한으로 읽을 수 있는 종류",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/photos/albums",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "access": "full",
+      "readable": [
+        "photo",
+        "video"
+      ],
+      "albums": [
+        {
+          "id": "all",
+          "name": "모든 사진·동영상",
+          "count": 3,
+          "cover": "42"
+        },
+        {
+          "id": "-1739773001",
+          "name": "Camera",
+          "count": 2,
+          "cover": "42"
+        },
+        {
+          "id": "1028075469",
+          "name": "Screenshots",
+          "count": 1,
+          "cover": "41"
+        }
+      ]
+    }
+  }
+}

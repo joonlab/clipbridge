@@ -1,0 +1,29 @@
+{
+  "id": "mac.clip.post.json",
+  "about": "Content-Type 이 application/json 이면 {\"text\": ...} 로도 받는다",
+  "server": "mac",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/clip",
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "json": {
+        "text": "JSON 으로 보낸 글"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "chars": 12
+    }
+  },
+  "effect": {
+    "mac_clipboard": "JSON 으로 보낸 글"
+  }
+}

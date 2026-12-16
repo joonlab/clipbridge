@@ -1,0 +1,27 @@
+{
+  "id": "phone.ring.bad",
+  "about": "seconds 가 정수가 아니거나 action 을 모르면 400",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/ring",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "action": "start",
+        "seconds": "20"
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "ok": false,
+      "error": "bad request"
+    }
+  }
+}

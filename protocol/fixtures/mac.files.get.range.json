@@ -1,0 +1,29 @@
+{
+  "id": "mac.files.get.range",
+  "about": "맥이 내보낸 파일(cli/file2phone)을 폰이 10바이트 뒤부터 이어 받는다",
+  "server": "mac",
+  "client": "phone-app",
+  "setup": {
+    "offer": {
+      "name": "맥에서 보낸 표본.txt",
+      "text": "mac-offer 0123456789\n맥에서 보낸 표본\n"
+    }
+  },
+  "request": {
+    "method": "GET",
+    "path": "/files/4e2dfe65a0be395bf0f88cb3c01d428028903ba2d9232ba887ab2fdd8b8fb02e",
+    "headers": {
+      "Range": "bytes=10-",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 206,
+    "text": "0123456789\n맥에서 보낸 표본\n",
+    "headers": {
+      "Content-Range": "bytes 10-44/45",
+      "X-File-Sha256": "4e2dfe65a0be395bf0f88cb3c01d428028903ba2d9232ba887ab2fdd8b8fb02e"
+    }
+  }
+}

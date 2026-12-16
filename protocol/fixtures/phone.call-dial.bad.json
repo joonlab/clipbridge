@@ -1,0 +1,26 @@
+{
+  "id": "phone.call-dial.bad",
+  "about": "번호에는 숫자와 * # , ; 와 맨 앞 + 만 쓴다(공백·하이픈·괄호·점은 지운다). 숫자가 2~20개가 아니면 400",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/call/dial",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "number": "call me"
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "ok": false,
+      "error": "bad number"
+    }
+  }
+}

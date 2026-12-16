@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# phone-ring — 폰 찾기. 폰이 알람 볼륨 최대로 울리고 손전등이 깜빡인다.
+#
+#   phone-ring               30초 울린다
+#   phone-ring -s 60         60초 울린다(5~120초. 넘으면 120초로 줄인다)
+#   phone-ring stop          끈다(알람 볼륨을 원래 값으로 되돌린다)
+#   phone-ring status        울리는 중인지
+#
+# 폰에서는 알림의 «끄기», 알림 지우기, 볼륨 버튼으로도 끈다.
+set -uo pipefail
+CB_DIR="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
+. "$CB_DIR/clipbridge-env.sh"
+X="$CB_DIR/_phone_extras.py"
+die() { printf '%s\n' "$1" >&2; exit 1; }
+
+CMD="start"; SEC=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    stop|status|start) CMD="$1" ;;
+    -s|--seconds) [ $# -ge 2 ] || die "-s 뒤에 초"; SEC="$2"; shift ;;
+    -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) printf '모르는 인자: %s\n' "$1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+cb_need phone
+[ -n "$PHONE_TOKEN" ] || die "토큰이 없다 — clipbridge-pair 로 페어링할 것"
+tok() { printf 'X-ClipBridge-Token: %s\n' "$PHONE_TOKEN"; }
+
+if [ "$CMD" = "status" ]; then
+  resp=$(curl -s -m 5 -H @<(tok) "http://$PHONE:$PHONE_PORT/ring") || die "폰에 못 닿는다"
+  printf '%s' "$resp" | python3 "$X" ring-result; exit $?
+fi
+
+body=$(python3 "$X" ring-body "$CMD" ${SEC:+"$SEC"}) || exit 2
+resp=$(printf '%s' "$body" | curl -s -m 8 -X POST "http://$PHONE:$PHONE_PORT/ring" \
+  -H @<(tok) -H "Content-Type: application/json" --data-binary @-) || die "폰에 못 닿는다"
+printf '%s' "$resp" | python3 "$X" ring-result

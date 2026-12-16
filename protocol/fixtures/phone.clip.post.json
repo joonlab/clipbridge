@@ -1,0 +1,24 @@
+{
+  "id": "phone.clip.post",
+  "about": "맥에서 폰 클립보드로. clipd 의 push_to_phone 과 cli/clip2phone 이 보낸다. chars 는 UTF-16 글자 수",
+  "server": "phone",
+  "client": "clipd",
+  "request": {
+    "method": "POST",
+    "path": "/clip",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "text/plain; charset=utf-8"
+    },
+    "body": {
+      "text": "맥에서 폰으로 보내는 글"
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "chars": 13
+    }
+  }
+}

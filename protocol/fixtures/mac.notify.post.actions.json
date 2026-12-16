@@ -1,0 +1,54 @@
+{
+  "id": "mac.notify.post.actions",
+  "about": "답장 칸과 버튼이 있는 폰 알림. actions 의 index 는 폰 Notification.actions 에서의 위치(답장 action 은 버튼에 넣지 않는다)",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/notify",
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "json": {
+        "pkg": "com.example.chat",
+        "app": "예시 메신저",
+        "title": "지어낸 대화방",
+        "text": "합성 데이터로 만든 메시지입니다",
+        "category": "msg",
+        "when": 1765000000000,
+        "key": "0|com.example.chat|7|null|10001",
+        "actions": [
+          {
+            "index": 1,
+            "title": "읽음"
+          },
+          {
+            "index": 2,
+            "title": "알림 끄기"
+          }
+        ],
+        "reply": true
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "shown": true
+    }
+  },
+  "effect": {
+    "mac_notification": {
+      "title": "예시 메신저",
+      "body": "합성 데이터로 만든 메시지입니다",
+      "actions": [
+        "읽음",
+        "알림 끄기"
+      ],
+      "reply": true
+    }
+  }
+}

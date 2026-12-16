@@ -1,0 +1,30 @@
+{
+  "id": "mac.push.post",
+  "about": "맥 클립보드(또는 본문)를 폰으로 보내라고 clipd 에 시킨다. clipd 는 phone.clip.post 를 보낸다",
+  "server": "mac",
+  "client": "mac-cli",
+  "setup": {
+    "phone": "fake"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/push",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "text": "맥에서 폰으로 보내는 글"
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "chars": 13,
+      "error": null
+    }
+  },
+  "effect": {
+    "phone_clip": "맥에서 폰으로 보내는 글"
+  }
+}

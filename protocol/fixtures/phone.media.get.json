@@ -1,0 +1,41 @@
+{
+  "id": "phone.media.get",
+  "about": "폰의 활성 미디어 세션(cli/phone-media). 최근에 쓴 앱이 앞. state 는 playing·paused·stopped·other. 알림 접근이 꺼져 있으면 access=false 이고 sessions 는 빈 배열",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/media",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "access": true,
+      "sessions": [
+        {
+          "package": "com.example.player",
+          "app": "표본 플레이어",
+          "title": "지어낸 곡",
+          "artist": "지어낸 가수",
+          "state": "playing",
+          "can_next": true,
+          "can_previous": true
+        },
+        {
+          "package": "com.example.podcast",
+          "app": "표본 팟캐스트",
+          "title": "지어낸 회차",
+          "artist": "",
+          "state": "paused",
+          "can_next": false,
+          "can_previous": false
+        }
+      ]
+    }
+  }
+}

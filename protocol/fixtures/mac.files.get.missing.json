@@ -1,0 +1,21 @@
+{
+  "id": "mac.files.get.missing",
+  "about": "내보낸 목록에 없는 파일",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "GET",
+    "path": "/files/9d9d56051b7344b869e54a8ecebf1b39f21fe2449222bbdd135e9a608b216738",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "json": {
+      "ok": false,
+      "error": "not found"
+    }
+  }
+}

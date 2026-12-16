@@ -1,0 +1,38 @@
+{
+  "id": "phone.photos.original.range",
+  "about": "끊긴 원본 받기를 이어 받는다. 이미 받은 바이트 수를 Range 로 보내면 206 과 Content-Range 가 온다. 파일 끝을 넘으면 416 bad range",
+  "server": "phone",
+  "client": "mac-cli",
+  "setup": {
+    "photo_part": {
+      "name": "표본 사진 1.jpg",
+      "text": "지어낸 "
+    }
+  },
+  "request": {
+    "method": "GET",
+    "path": "/photos/42",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Range": "bytes=10-"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 206,
+    "headers": {
+      "Content-Type": "image/jpeg",
+      "Content-Length": "16",
+      "Accept-Ranges": "bytes",
+      "X-Filename": "%ED%91%9C%EB%B3%B8+%EC%82%AC%EC%A7%84+1.jpg",
+      "Content-Range": "bytes 10-25/26"
+    },
+    "text": "사진 바이트"
+  },
+  "effect": {
+    "photo_file": {
+      "name": "표본 사진 1.jpg",
+      "text": "지어낸 사진 바이트"
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "id": "phone.photos.list.next",
+  "about": "커서로 다음 쪽을 읽는다. 마지막 쪽이면 next 는 null",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/photos?album=all&cursor=1699999990.41&limit=2",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "access": "partial",
+      "readable": [
+        "photo",
+        "video"
+      ],
+      "items": [
+        {
+          "id": "40",
+          "kind": "photo",
+          "name": "표본 사진 3.jpg",
+          "mime": "image/jpeg",
+          "taken_ms": 1699999980000,
+          "size": 512,
+          "width": 800,
+          "height": 600,
+          "duration_ms": null
+        }
+      ],
+      "next": null
+    }
+  },
+  "effect": {
+    "added_sec": [
+      1699999980
+    ]
+  }
+}

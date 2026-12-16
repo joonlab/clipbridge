@@ -1,0 +1,53 @@
+{
+  "id": "phone.media.post",
+  "about": "재생/일시정지 바꾸기. package 를 빼면 재생 중인 첫 세션(없으면 첫 세션). 응답 action 은 실제로 보낸 동작(toggle → play 또는 pause)",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/media",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "action": "toggle"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "package": "com.example.player",
+      "action": "pause"
+    }
+  },
+  "effect": {
+    "sessions": [
+      {
+        "package": "com.example.player",
+        "app": "표본 플레이어",
+        "title": "지어낸 곡",
+        "artist": "지어낸 가수",
+        "state": "playing",
+        "can_next": true,
+        "can_previous": true
+      },
+      {
+        "package": "com.example.podcast",
+        "app": "표본 팟캐스트",
+        "title": "지어낸 회차",
+        "artist": "",
+        "state": "paused",
+        "can_next": false,
+        "can_previous": false
+      }
+    ],
+    "sent": {
+      "package": "com.example.player",
+      "action": "pause"
+    }
+  }
+}

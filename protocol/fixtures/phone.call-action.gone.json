@@ -1,0 +1,27 @@
+{
+  "id": "phone.call-action.gone",
+  "about": "그 사이 통화 알림이 사라졌다(이미 끊김). 알림에 그 동작이 없으면 422 unsupported, 알림 접근이 꺼져 있으면 503 no_listener",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/call/action",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "key": "0|com.example.dialer|1|null|10002",
+        "action": "decline"
+      }
+    }
+  },
+  "response": {
+    "status": 404,
+    "json": {
+      "ok": false,
+      "error": "gone"
+    }
+  }
+}

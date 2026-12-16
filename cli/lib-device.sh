@@ -6,6 +6,24 @@
 
 has_device() { adb devices | awk '$2=="device"{f=1} END{exit !f}'; }
 
+# "device" 표시만 믿지 않는다. 무선 디버깅 포트가 바뀌면 옛 포트 항목이 잠시 device 로 남아
+# scrcpy 가 거기 붙었다가 state=offline 으로 죽는다. 실제로 셸이 도는지 3초 안에 확인한다.
+probe() {
+  local dev="$1" pid
+  ( adb -s "$dev" shell true >/dev/null 2>&1 ) & pid=$!
+  ( sleep 3; kill "$pid" 2>/dev/null ) & local killer=$!
+  if wait "$pid" 2>/dev/null; then kill "$killer" 2>/dev/null; return 0; fi
+  return 1
+}
+
+# 응답 없는 무선(host:port) device 항목을 치운다
+drop_stale() {
+  local d
+  for d in $(adb devices | awk '$2=="device" && $1 ~ /:/{print $1}' || true); do
+    probe "$d" || { echo "  응답 없는 연결 정리: $d" >&2; adb disconnect "$d" >/dev/null 2>&1; }
+  done
+}
+
 # 무선 디버깅(TLS)은 재부팅해도 페어링이 유지되지만 포트가 매번 바뀐다 → mDNS 로 찾는다.
 # LTE만으로 핫스팟을 쓸 때는 무선 디버깅이 IP를 못 잡으므로 레거시 tcpip 5555 를 열어둔다.
 ensure_tcpip() {
@@ -13,7 +31,9 @@ ensure_tcpip() {
   ip=$(adb -s "$dev" shell "ip -4 addr show wlan0 2>/dev/null" 2>/dev/null \
         | grep -oE 'inet [0-9.]+' | awk '{print $2}' | head -1 || true)
   [ -z "$ip" ] && return 0
-  if ! nc -z -w 2 "$ip" 5555 2>/dev/null; then
+  # 판정은 폰 쪽에서 한다. 맥과 폰이 다른 망이면 맥에서 wlan IP 로 nc 가 늘 실패해
+  # 매번 tcpip 를 치게 되고, adbd 재시작이 adb 로 띄운 상주 프로세스(입력 서버·scrcpy)를 죽인다.
+  if ! adb -s "$dev" shell "getprop service.adb.tcp.port" 2>/dev/null | tr -d '\r' | grep -qx 5555; then
     echo "  tcpip 5555 를 열어둡니다 (핫스팟 대비)" >&2
     adb -s "$dev" tcpip 5555 >/dev/null 2>&1
     sleep 2
@@ -23,6 +43,7 @@ ensure_tcpip() {
 auto_connect() {
   # 죽은 항목부터 치운다 — offline 을 붙들고 있으면 새 연결을 방해한다
   adb devices | awk '$2=="offline"{print $1}' | while read -r d; do adb disconnect "$d" >/dev/null 2>&1; done
+  drop_stale
   has_device && return 0
 
   local cands=() addr gw ts

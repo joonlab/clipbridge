@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  맥 주소는 빌드 때가 아니라 페어링 때 정해진다. 그래서 주소 하나에만 평문 HTTP 를 여는 설정을
+  미리 만들 수 없다(network-security-config 는 IP 대역을 받지 않는다).
+
+  대신 앱 코드에서 막는다: 앱이 HTTP 로 보내는 곳은 페어링한 맥 하나뿐이고, 그 주소는
+  PairUri.validHost 가 Tailscale 대역(100.64.0.0/10) 또는 MagicDNS 이름만 받는다.
+  tailnet 은 WireGuard 로 암호화돼 있어 평문 HTTP 라도 선로상 노출이 없다.
+  사용자 인증서는 믿지 않는다(시스템 인증서만).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

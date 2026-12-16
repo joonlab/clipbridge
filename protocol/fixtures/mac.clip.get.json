@@ -1,0 +1,24 @@
+{
+  "id": "mac.clip.get",
+  "about": "지금 맥 클립보드를 읽는다",
+  "server": "mac",
+  "client": "phone-app",
+  "setup": {
+    "mac_clipboard": "맥에서 복사한 글 ✓"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/clip",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "text": "맥에서 복사한 글 ✓"
+    }
+  }
+}

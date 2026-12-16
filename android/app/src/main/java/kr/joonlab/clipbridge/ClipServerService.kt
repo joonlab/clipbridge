@@ -1,5 +1,6 @@
 package kr.joonlab.clipbridge
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,12 +9,26 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
-import java.io.BufferedInputStream
-import java.io.OutputStream
+import kr.joonlab.clipbridge.core.MediaOutcome
+import kr.joonlab.clipbridge.core.PhoneBackend
+import kr.joonlab.clipbridge.core.PhoneHttpCore
+import kr.joonlab.clipbridge.core.PhotoOriginal
+import kr.joonlab.clipbridge.extras.Calls
+import kr.joonlab.clipbridge.extras.Media
+import kr.joonlab.clipbridge.extras.Photos
+import kr.joonlab.clipbridge.extras.Ring
+import kr.joonlab.clipbridge.wire.PhoneApi
+import java.io.File
+import java.io.InputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
@@ -37,10 +52,11 @@ class ClipServerService : Service() {
         private const val TAG = "ClipBridge"
         private const val CHANNEL = "clipbridge-server"
         private const val NOTI_ID = 1001
-        private const val MAX_BYTES = 256 * 1024
-        private const val MAX_FILE_BYTES = 2L * 1024 * 1024 * 1024   // 2GB
+        /** Tailscale 주소가 없을 때 다시 보는 간격. 망 변화 콜백이 오면 그 전에 깬다. */
+        private const val RETRY_MS = 15_000L
+        private const val RETRY_SHORT_MS = 5_000L
 
-        /** 맥과 나눠 갖는 토큰(빌드 때 주입). tailnet 안이라도 같은 폰의 다른 앱은 막는다. */
+        /** 페어링으로 받은 기기 토큰(Keystore 로 암호화해 저장). 페어링 전이면 빈 값이라 모든 요청을 거절한다. */
         val TOKEN: String get() = Config.TOKEN
 
         @Volatile var running = false
@@ -59,14 +75,20 @@ class ClipServerService : Service() {
         fun stop(ctx: Context) = ctx.stopService(Intent(ctx, ClipServerService::class.java))
     }
 
-    private var server: ServerSocket? = null
+    @Volatile private var server: ServerSocket? = null
+    @Volatile private var stopping = false
+    private val wake = Object()
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
     private var lock: WifiManager.WifiLock? = null
+    private var battery: BatteryWatch? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         startForegroundCompat()
+        // 서비스만 다시 뜬 경우에도 울리다 끝나지 못한 벨의 알람 볼륨을 되돌린다(울리는 중이면 아무것도 안 함)
+        Ringer.recover(this)
         // 예전 버전이 쓰던 알림 채널을 치운다(없으면 아무 일 없음)
         try { getSystemService(NotificationManager::class.java).deleteNotificationChannel("clipbridge-parking") } catch (_: Exception) {}
         // Wi-Fi 를 절전으로 재우지 않게 — 안 그러면 화면 끄고 몇 분 뒤 안 닿는다
@@ -77,220 +99,178 @@ class ClipServerService : Service() {
         } catch (e: Exception) {
             Log.w(TAG, "wifi lock 실패: ${e.message}")
         }
+        registerNetworkCallback()
+        battery = BatteryWatch(applicationContext).also { it.start() }
         thread(name = "clip-server") { serve() }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 폰 찾기 알림의 «끄기»·알림 지우기(Ringer.notification)
+        if (intent?.action == Ringer.ACTION_STOP) Ringer.stop(Ring.StopReason.USER)
+        return START_STICKY
+    }
 
     override fun onDestroy() {
+        stopping = true
         running = false
+        battery?.stop()
+        try { Ringer.stop(Ring.StopReason.USER) } catch (_: Exception) {}
+        netCallback?.let { cb ->
+            try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(cb) } catch (_: Exception) {}
+        }
         try { server?.close() } catch (_: Exception) {}
+        wakeUp()
         try { lock?.release() } catch (_: Exception) {}
         super.onDestroy()
     }
 
     // ── 서버 ────────────────────────────────────────────────────────────────
 
-    /** Tailscale(100.64/10) 주소에만 바인딩한다. 없으면 전체 — 토큰이 막는다. */
+    /**
+     * Tailscale(100.64/10) 주소. 없으면 null — 이때는 열지 않고 기다린다.
+     * 예전에는 없을 때 모든 인터페이스(0.0.0.0)로 열었다. 그러면 공용 Wi-Fi 의 다른 기기에도
+     * 포트가 보여 토큰 하나에만 기대게 된다. 그래서 폴백을 없앴다(BindAddress 참고).
+     */
     private fun tailscaleAddress(): InetAddress? = try {
-        NetworkInterface.getNetworkInterfaces().toList()
-            .flatMap { it.inetAddresses.toList() }
-            .firstOrNull { a ->
-                val h = a.hostAddress ?: ""
-                h.count { it == '.' } == 3 && h.startsWith("100.") &&
-                    (h.split(".")[1].toIntOrNull() ?: 0) in 64..127
-            }
+        val all = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
+        val pick = BindAddress.pick(all.mapNotNull { it.hostAddress })
+        all.firstOrNull { it.hostAddress == pick }
     } catch (e: Exception) { null }
 
     private fun serve() {
-        while (true) {
+        while (!stopping) {
             val addr = tailscaleAddress()
+            if (addr == null) {
+                // Tailscale 이 아직 안 올라왔다. 망 변화 콜백이 깨우거나, 주기 재시도로 다시 본다.
+                if (running || boundTo != "-") { running = false; boundTo = "-"; notifyState() }
+                Log.i(TAG, "Tailscale 주소 없음 — 생길 때까지 기다림")
+                waitForNetwork(RETRY_MS)
+                continue
+            }
             try {
                 val s = ServerSocket()
                 s.reuseAddress = true
-                s.bind(if (addr != null) InetSocketAddress(addr, PORT) else InetSocketAddress(PORT))
+                s.bind(InetSocketAddress(addr, PORT))
                 server = s
                 running = true
-                boundTo = "${addr?.hostAddress ?: "0.0.0.0"}:$PORT"
+                boundTo = "${addr.hostAddress}:$PORT"
                 Log.i(TAG, "수신 서버 시작 — $boundTo")
                 notifyState()
-                while (true) handle(s.accept())
+                while (!stopping) handle(s.accept())
             } catch (e: Exception) {
                 running = false
+                if (stopping) return
                 Log.w(TAG, "서버 중단: ${e.message}")
-                if (server?.isClosed == true && !isRunningWanted) return
-                // Tailscale 이 아직 안 올라왔거나 망이 바뀐 경우 — 잠깐 쉬고 다시
-                try { Thread.sleep(5000) } catch (_: InterruptedException) { return }
+                notifyState()
+                // 망이 바뀌었거나 주소가 사라진 경우 — 잠깐 쉬고 다시
+                waitForNetwork(RETRY_SHORT_MS)
             }
         }
     }
 
-    private val isRunningWanted get() = true
+    private fun waitForNetwork(ms: Long) {
+        synchronized(wake) { try { wake.wait(ms) } catch (_: InterruptedException) {} }
+    }
 
-    private fun handle(sock: Socket) {
-        thread {
-            sock.use { s ->
-                try {
-                    s.soTimeout = 10000
-                    val input = BufferedInputStream(s.getInputStream())
-                    val head = readHeaders(input) ?: return@use
-                    val (line, headers) = head
-                    val parts = line.split(" ")
-                    val method = parts.getOrNull(0) ?: ""
-                    val path = parts.getOrNull(1) ?: ""
+    private fun wakeUp() {
+        synchronized(wake) { wake.notifyAll() }
+    }
 
-                    val out = s.getOutputStream()
+    /**
+     * 망이 바뀌면 불린다. 아직 못 열었으면 기다리던 루프를 깨우고,
+     * 열려 있는데 Tailscale 주소가 사라지거나 바뀌었으면 소켓을 닫아 새 주소로 다시 열게 한다.
+     */
+    private fun onNetworkChanged() {
+        val now = tailscaleAddress()
+        val s = server
+        val bound = s?.takeIf { !it.isClosed }?.inetAddress
+        if (bound != null && bound != now) {
+            Log.i(TAG, "Tailscale 주소 변화 — 다시 연다")
+            try { s.close() } catch (_: Exception) {}
+        }
+        wakeUp()
+    }
 
-                    if (method == "GET" && path == "/health") {
-                        reply(out, 200,
-                            """{"ok":true,"device":"${Build.MODEL}","bound":"$boundTo",""" +
-                            """"canOpenDirectly":${OpenLink.canLaunchDirectly(applicationContext)},""" +
-                            """"canSendSms":${SmsSender.canSend(applicationContext)},""" +
-                            """"canReadSms":${SmsReader.canRead(applicationContext)}}""")
-                        return@use
-                    }
-                    val given = headers["x-clipbridge-token"] ?: ""
-                    if (TOKEN.isEmpty() || !java.security.MessageDigest.isEqual(
-                            given.toByteArray(), TOKEN.toByteArray())) {
-                        Log.w(TAG, "토큰 불일치 — ${s.inetAddress?.hostAddress}")
-                        reply(out, 403, """{"ok":false,"error":"forbidden"}""")
-                        return@use
-                    }
-                    if (method == "GET" && path.startsWith("/sms")) {
-                        val qs = path.substringAfter('?', "")
-                        val params = qs.split("&").mapNotNull {
-                            val i = it.indexOf('='); if (i <= 0) null else
-                                it.substring(0, i) to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
-                        }.toMap()
-                        val rows = SmsReader.query(
-                            applicationContext,
-                            params["limit"]?.toIntOrNull()?.coerceIn(1, 500) ?: 30,
-                            params["q"], params["with"])
-                        reply(out, 200,
-                            """{"ok":true,"canRead":${SmsReader.canRead(applicationContext)},"messages":$rows}""")
-                        return@use
-                    }
-                    if (method != "POST") {
-                        reply(out, 404, """{"ok":false,"error":"not found"}""")
-                        return@use
-                    }
-
-                    val len = headers["content-length"]?.toLongOrNull() ?: 0L
-
-                    when (path) {
-                        // 파일은 통째로 메모리에 올리지 않는다 — 소켓에서 바로 흘려 쓴다
-                        "/file" -> {
-                            if (len <= 0 || len > MAX_FILE_BYTES) {
-                                reply(out, 413, """{"ok":false,"error":"bad length"}""")
-                                return@use
-                            }
-                            val raw = headers["x-filename"] ?: "mac-file"
-                            val name = try {
-                                java.net.URLDecoder.decode(raw, "UTF-8")
-                            } catch (e: Exception) { raw }
-                            val mime = headers["x-mime"] ?: "application/octet-stream"
-                            val (ok, msg) = PhoneInbox.save(
-                                applicationContext, name, mime, input, len)
-                            if (ok) {
-                                lastReceived = "📎 $msg"
-                                notifyState()
-                            }
-                            reply(out, if (ok) 200 else 500,
-                                """{"ok":$ok,"saved":"${msg.replace("\"", "")}"}""")
-                        }
-
-                        "/open", "/clip" -> {
-                            if (len <= 0 || len > MAX_BYTES) {
-                                reply(out, 413, """{"ok":false,"error":"bad length"}""")
-                                return@use
-                            }
-                            val buf = ByteArray(len.toInt())
-                            var read = 0
-                            while (read < len) {
-                                val n = input.read(buf, read, len.toInt() - read)
-                                if (n < 0) break
-                                read += n
-                            }
-                            val text = String(buf, 0, read, Charsets.UTF_8)
-
-                            if (path == "/open") {
-                                val (direct, msg) = OpenLink.open(applicationContext, text)
-                                lastReceived = "🔗 ${text.take(34)}"
-                                notifyState()
-                                reply(out, 200,
-                                    """{"ok":true,"opened":$direct,"note":"$msg"}""")
-                            } else {
-                                val ok = ClipReceiver.setClipboard(applicationContext, text)
-                                if (ok) {
-                                    lastReceived = text.take(40).replace("\n", "⏎")
-                                    notifyState()
-                                }
-                                reply(out, if (ok) 200 else 500,
-                                    """{"ok":$ok,"chars":${text.length}}""")
-                            }
-                        }
-
-                        "/sms" -> {
-                            if (len <= 0 || len > MAX_BYTES) {
-                                reply(out, 413, """{"ok":false,"error":"bad length"}""")
-                                return@use
-                            }
-                            val buf = ByteArray(len.toInt())
-                            var read = 0
-                            while (read < len) {
-                                val n = input.read(buf, read, len.toInt() - read)
-                                if (n < 0) break
-                                read += n
-                            }
-                            val body = org.json.JSONObject(String(buf, 0, read, Charsets.UTF_8))
-                            val (ok, msg) = SmsSender.send(
-                                applicationContext, body.optString("to"), body.optString("text"))
-                            if (ok) {
-                                lastReceived = "✉️ ${body.optString("to")}"
-                                notifyState()
-                            }
-                            reply(out, if (ok) 200 else 500,
-                                """{"ok":$ok,"note":"${msg.replace("\"", "")}"}""")
-                        }
-
-                        else -> reply(out, 404, """{"ok":false,"error":"not found"}""")
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "요청 처리 실패: ${e.message}")
-                }
+    private fun registerNetworkCallback() {
+        try {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            // Tailscale 은 VPN 망이다. 기본 요청은 VPN 을 빼므로 NOT_VPN 조건을 지운다.
+            val req = NetworkRequest.Builder()
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = onNetworkChanged()
+                override fun onLost(network: Network) = onNetworkChanged()
+                override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = onNetworkChanged()
             }
+            cm.registerNetworkCallback(req, cb)
+            netCallback = cb
+        } catch (e: Exception) {
+            // 콜백이 없어도 주기 재시도로 이어진다
+            Log.w(TAG, "망 변화 콜백 등록 실패: ${e.message}")
         }
     }
 
-    /** 요청줄 + 헤더만 읽는다(바디는 남겨둔다). 헤더 키는 소문자로 정규화. */
-    private fun readHeaders(input: BufferedInputStream): Pair<String, Map<String, String>>? {
-        val sb = StringBuilder()
-        var last4 = 0
-        while (true) {
-            val b = input.read()
-            if (b < 0) return null
-            sb.append(b.toChar())
-            last4 = (last4 shl 8) or b
-            if (last4 and 0xFFFFFFFF.toInt() == 0x0D0A0D0A) break
-            if (sb.length > 8192) return null
-        }
-        val lines = sb.toString().split("\r\n")
-        val headers = lines.drop(1).mapNotNull { l ->
-            val i = l.indexOf(':')
-            if (i <= 0) null else l.substring(0, i).trim().lowercase() to l.substring(i + 1).trim()
-        }.toMap()
-        return lines[0] to headers
-    }
+    /**
+     * HTTP 처리는 PhoneHttpCore(순수 Kotlin)가 하고, Android 가 있어야 되는 일은 여기서 준다.
+     * JVM 테스트는 같은 PhoneHttpCore 에 가짜 PhoneBackend 를 준다(PhoneHttpCoreTest·PhoneCoreE2ETest).
+     */
+    private val core: PhoneHttpCore by lazy { PhoneHttpCore(AndroidBackend(applicationContext)) { TOKEN } }
 
-    private fun reply(out: OutputStream, code: Int, json: String) {
-        val body = json.toByteArray(Charsets.UTF_8)
-        val head = "HTTP/1.1 $code OK\r\n" +
-            "Content-Type: application/json; charset=utf-8\r\n" +
-            "Content-Length: ${body.size}\r\n" +
-            "Connection: close\r\n\r\n"
-        out.write(head.toByteArray(Charsets.UTF_8))
-        out.write(body)
-        out.flush()
+    private fun handle(sock: Socket) = core.accept(sock)
+
+    private inner class AndroidBackend(private val ctx: Context) : PhoneBackend {
+        override fun deviceModel() = Build.MODEL ?: ""
+        override fun boundTo() = Companion.boundTo
+        override fun canOpenDirectly() = OpenLink.canLaunchDirectly(ctx)
+        override fun canSendSms() = SmsSender.canSend(ctx)
+        override fun canReadSms() = SmsReader.canRead(ctx)
+        override fun canCall() = CallWatch.canCall(ctx)
+
+        override fun setClipboard(text: String) = ClipReceiver.setClipboard(ctx, text)
+        override fun setClipboardImage(png: ByteArray) = ClipImage.put(ctx, png)
+        override fun openLink(text: String) = OpenLink.open(ctx, text)
+
+        override fun saveDownload(name: String, mime: String, input: InputStream, expected: Long) =
+            PhoneInbox.save(ctx, name, mime, input, expected)
+        override fun partsDir() = File(ctx.cacheDir, "transfer-parts")
+        override fun macBase() = Config.MAC_BASE
+
+        override fun notifyCommand(cmd: PhoneApi.NotifyCommand) = NotifyMirror.execute(cmd)
+        override fun phoneLocked() =
+            try { ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true } catch (_: Exception) { false }
+        override fun callListener() = CallWatch.hasListener()
+        override fun currentCalls() = CallWatch.current()
+        override fun callAction(key: String, action: Calls.Action) = CallWatch.fire(key, action)
+        override fun dial(number: String) = CallWatch.dial(ctx, number)
+
+        override fun battery() = BatteryWatch.read(ctx)
+        override fun ringStatus() = Ringer.status()
+        override fun ringStart(seconds: Int) = Ringer.start(ctx, seconds)
+        override fun ringStop() { Ringer.stop(Ring.StopReason.MAC) }
+        override fun mediaList() = MediaRemote.list(ctx)
+        override fun mediaCommand(action: Media.Action, pkg: String?): MediaOutcome =
+            when (val r = MediaRemote.command(ctx, action, pkg)) {
+                is MediaRemote.Result.Ok -> MediaOutcome.Ok(r.pkg, r.action)
+                is MediaRemote.Result.Fail -> MediaOutcome.Fail(r.why.code)
+            }
+        override fun smsQuery(limit: Int, q: String?, with: String?) = SmsReader.query(ctx, limit, q, with)
+        override fun smsSend(to: String, text: String) = SmsSender.send(ctx, to, text)
+        override fun photoAccess() = PhotoLibrary.access(ctx)
+        override fun photoReadable() = PhotoLibrary.readable(ctx)
+        override fun photoAlbums(kinds: Set<Photos.Kind>) = PhotoLibrary.albums(ctx, kinds)
+        override fun photoPage(album: String, cursor: Photos.Cursor?, limit: Int, kinds: Set<Photos.Kind>) =
+            PhotoLibrary.page(ctx, album, cursor, limit, kinds)
+        override fun photoThumbnail(id: String) = PhotoLibrary.thumbnail(ctx, id)
+        override fun photoOriginal(id: String) =
+            PhotoLibrary.original(ctx, id)?.let { PhotoOriginal(it.name, it.mime, it.size, it.open) }
+
+        override fun received(summary: String) {
+            lastReceived = summary
+            notifyState()
+        }
+        override fun info(msg: String) { Log.i(TAG, msg) }
+        override fun warn(msg: String) { Log.w(TAG, msg) }
     }
 
     // ── 알림 ────────────────────────────────────────────────────────────────

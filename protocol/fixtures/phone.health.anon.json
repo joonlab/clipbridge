@@ -1,0 +1,18 @@
+{
+  "id": "phone.health.anon",
+  "about": "토큰 없이 부르는 폰 /health",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/health",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true
+    }
+  }
+}

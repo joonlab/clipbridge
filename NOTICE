@@ -1,0 +1,37 @@
+ClipBridge
+MIT 라이선스(LICENSE). 아래 제3자 코드와 자료를 포함하거나 참고했다.
+
+1. Unison (MIT License, Copyright (c) 2026 Venu005)
+   폰 앱의 페어링 QR 읽기 코드 두 파일은 Unison 의 같은 이름 파일 구조를 따라 썼다.
+   - android/app/src/main/java/kr/joonlab/clipbridge/ui/QrScanner.kt
+   - android/app/src/main/java/kr/joonlab/clipbridge/ui/qr/QrDecode.kt
+   맥에서 온 알림 답장을 RemoteInput.addResultsToIntent 로 붙여 PendingIntent 를 보내는 처리는
+   Unison 의 NotificationBridge·NotificationReader 구조를 참고했다.
+   - android/app/src/main/java/kr/joonlab/clipbridge/NotifyMirror.kt
+   - android/app/src/main/java/kr/joonlab/clipbridge/notify/NotifyActions.kt
+   끊겨도 이어지는 파일 전송(HEAD 로 받은 위치 확인 → Content-Range PUT, Range GET, 409 면 다시 확인,
+   SHA-256 확인)은 Unison 의 TransferClient.kt·TransferEngine.kt·FileRoutes.swift 구조를 참고해 새로 썼다.
+   - android/app/src/main/java/kr/joonlab/clipbridge/wire/FileTransfer.kt
+   - server/transfer.py
+   폰 미디어 세션 읽기·조작(활성 세션 목록, toggle, 3초 넘게 들은 곡의 «이전» 앞 되감기)은 Unison 의
+   MediaWatcher.kt 구조를, 폰 찾기(알람 볼륨 최대·알람음 반복·손전등 깜빡임·볼륨 버튼으로 끄기·끝나면 볼륨 복원)는
+   Ringer.kt 구조를 참고해 새로 썼다.
+   - android/app/src/main/java/kr/joonlab/clipbridge/MediaRemote.kt
+   - android/app/src/main/java/kr/joonlab/clipbridge/extras/Media.kt
+   - android/app/src/main/java/kr/joonlab/clipbridge/Ringer.kt
+   - android/app/src/main/java/kr/joonlab/clipbridge/extras/Ring.kt
+   맥에서 폰 사진을 둘러보는 처리(MediaStore 조회, 날짜·id 커서, 앨범 묶기, 썸네일, 권한 범위)는 Unison 의
+   PhotoLibrary.kt·PhotosBridge.kt 구조를, 통화 알림 읽기와 받기·거절·끊기(CallStyle extra 의 PendingIntent,
+   없으면 버튼 이름으로 고르기)는 CallReader.kt·CallBridge.kt 구조를 참고해 새로 썼다.
+   - android/app/src/main/java/kr/joonlab/clipbridge/PhotoLibrary.kt
+   - android/app/src/main/java/kr/joonlab/clipbridge/extras/Photos.kt
+   - android/app/src/main/java/kr/joonlab/clipbridge/CallWatch.kt
+   - android/app/src/main/java/kr/joonlab/clipbridge/extras/Calls.kt
+   라이선스 전문: third_party/Unison-MIT.txt
+
+2. Pretendard 글꼴 (SIL Open Font License 1.1)
+   라이선스 전문: third_party/Pretendard-OFL.txt
+
+3. 빌드 때 받는 라이브러리(소스는 저장소에 없다)
+   - ZXing core (Apache License 2.0) — QR 디코드
+   - AndroidX CameraX (Apache License 2.0) — 카메라 미리보기·프레임

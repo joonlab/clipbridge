@@ -1,0 +1,32 @@
+{
+  "id": "phone.battery.get",
+  "about": "폰 배터리를 지금 읽는다(cli/phone-battery). temp_c 는 모르면 null",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/battery",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "level": 57,
+      "charging": false,
+      "plugged": "none",
+      "temp_c": 31.5
+    }
+  },
+  "effect": {
+    "battery": {
+      "level": 57,
+      "charging": false,
+      "plugged": "none",
+      "temp_c": 31.5
+    }
+  }
+}

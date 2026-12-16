@@ -1,0 +1,33 @@
+{
+  "id": "phone.ring.stop",
+  "about": "벨 끄기. 알람 볼륨을 원래 값으로 되돌리고 손전등을 끈다. 울리지 않을 때 보내도 200",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/ring",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "action": "stop"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "ringing": false,
+      "seconds": 0
+    }
+  },
+  "effect": {
+    "ring": {
+      "start": false,
+      "seconds": null
+    }
+  }
+}

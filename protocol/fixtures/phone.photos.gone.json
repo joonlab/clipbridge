@@ -1,0 +1,21 @@
+{
+  "id": "phone.photos.gone",
+  "about": "없는 항목이거나 지금 권한으로 보이지 않는 항목(«선택한 사진만»에서 빠진 것, 동영상 권한이 없을 때의 동영상)",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/photos/99",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "json": {
+      "ok": false,
+      "error": "gone"
+    }
+  }
+}

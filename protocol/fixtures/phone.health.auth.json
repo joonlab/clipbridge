@@ -1,0 +1,26 @@
+{
+  "id": "phone.health.auth",
+  "about": "토큰이 맞으면 기기 이름·열린 주소·권한 4가지(canCall: «전화 걸기» 권한이 있어 /call/dial 이 바로 건다)",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/health",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "device": "<string>",
+      "bound": "<string>",
+      "canOpenDirectly": "<bool>",
+      "canSendSms": "<bool>",
+      "canReadSms": "<bool>",
+      "canCall": "<bool>"
+    }
+  }
+}

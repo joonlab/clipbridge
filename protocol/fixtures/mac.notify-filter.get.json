@@ -1,0 +1,25 @@
+{
+  "id": "mac.notify-filter.get",
+  "about": "지금 알림 필터(phone-notify)",
+  "server": "mac",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/notify-filter",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "filter": {
+        "enabled": true,
+        "mode": "deny",
+        "apps": "<list>"
+      }
+    }
+  }
+}

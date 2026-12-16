@@ -1,0 +1,32 @@
+{
+  "id": "mac.file.post",
+  "about": "폰에서 맥으로 파일. 이름은 URL 인코딩(공백은 +), 본문은 파일 바이트",
+  "server": "mac",
+  "client": "phone-app",
+  "request": {
+    "method": "POST",
+    "path": "/file",
+    "headers": {
+      "Content-Type": "application/octet-stream",
+      "X-Filename": "%ED%9A%8C%EC%9D%98+%EB%A9%94%EB%AA%A8+%28%EC%B4%88%EC%95%88%29.txt",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "text": "합성 파일 내용\n두 번째 줄\n"
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "saved": "회의 메모 (초안).txt",
+      "bytes": 36
+    }
+  },
+  "effect": {
+    "inbox_file": {
+      "name": "회의 메모 (초안).txt",
+      "text": "합성 파일 내용\n두 번째 줄\n"
+    }
+  }
+}

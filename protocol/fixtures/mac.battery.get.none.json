@@ -1,0 +1,22 @@
+{
+  "id": "mac.battery.get.none",
+  "about": "아직 보고가 없으면 battery·age_s 가 null",
+  "server": "mac",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/battery",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "battery": null,
+      "age_s": null
+    }
+  }
+}

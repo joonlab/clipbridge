@@ -1,0 +1,27 @@
+{
+  "id": "mac.notify-filter.post",
+  "about": "알림 필터에 앱 하나를 막는다(phone-notify deny)",
+  "server": "mac",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/notify-filter",
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "json": {
+        "action": "deny",
+        "pkg": "com.example.noisy"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "filter": "<object>"
+    }
+  }
+}

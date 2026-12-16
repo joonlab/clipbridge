@@ -73,8 +73,13 @@ interface HomeActions {
     fun openListener()
     fun askSmsSend()
     fun askSmsRead()
+    fun askPhotos()
+    fun askCall()
     fun addTile()
     val canAddTile: Boolean
+    /** 페어링을 마친 뒤(맥 확인·안내). */
+    fun paired()
+    fun forgetPairing()
 }
 
 @Composable
@@ -127,6 +132,7 @@ fun HomeScreen(m: HomeModel, a: HomeActions, snack: SnackState, resumed: Boolean
         }
         Snack(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
+    if (m.pairOpen) PairSheet(onDone = { m.pairOpen = false; a.paired() }, onClose = { m.pairOpen = false })
 }
 
 @Composable
@@ -156,6 +162,8 @@ private fun ColumnScope.LeftColumn(m: HomeModel, a: HomeActions, now: Long, labe
 
 @Composable
 private fun ColumnScope.RightColumn(m: HomeModel, a: HomeActions) {
+    SectionLabel("맥과 페어링", trailing = if (m.paired) null else "필요")
+    PairCard(m, a)
     SectionLabel("권한", trailing = m.perms.missingAll.let { if (it == 0) null else "${it}개 남음" })
     PermissionCard(m.perms, a)
     SectionLabel("더 보기")
@@ -206,7 +214,9 @@ private fun ConnectionCard(m: HomeModel, a: HomeActions, now: Long) {
             Spacer(Modifier.height(10.dp))
             val (_, hint) = Words.netCause(mac.err)
             val lastOk = if (m.macLastOk > 0) "마지막 연결 ${Words.ago(m.macLastOk, now)}. " else ""
-            NoticeBox(P.danger, "circle-x", "폰 → 맥 보내기가 지금은 안 돼요", lastOk + hint, raw = mac.err) {
+            if (!m.paired) NoticeBox(P.accent, "shield", "맥과 먼저 페어링해 주세요", hint) {
+                Btn("맥과 페어링", { m.pairOpen = true }, kind = BtnKind.Primary, icon = "camera")
+            } else NoticeBox(P.danger, "circle-x", "폰 → 맥 보내기가 지금은 안 돼요", lastOk + hint, raw = mac.err) {
                 Btn("다시 확인", { a.checkMac() }, icon = "refresh", busy = m.checking)
             }
         }
@@ -363,7 +373,7 @@ private fun Step(icon: String, title: String, sub: String, trailing: (@Composabl
 @Composable
 private fun PermissionCard(p: HomeModel.Perms, a: HomeActions) {
     Column(Modifier.fillMaxWidth().card()) {
-        PermGroup(p.missingAll == 0, "모든 권한 허용됨", "6개 · 설정을 바꾸려면 펼치세요") { PermList(p, a) }
+        PermGroup(p.missingAll == 0, "모든 권한 허용됨", "${p.total}개 · 설정을 바꾸려면 펼치세요") { PermList(p, a) }
     }
 }
 
@@ -381,6 +391,10 @@ private fun PermList(p: HomeModel.Perms, a: HomeActions) {
         PermRow("send", "문자 보내기", "맥에서 쓴 문자를 이 폰이 대신 보내요.", p.smsSend) { a.askSmsSend() }
         Divider()
         PermRow("inbox", "문자 읽기", "맥에서 받은 문자를 찾아볼 수 있어요.", p.smsRead) { a.askSmsRead() }
+        Divider()
+        PermRow("layers", "사진·동영상 보기", "맥에서 폰 사진과 동영상을 둘러보고 원본을 받아요. 일부만 골라 허용해도 돼요.", p.photos) { a.askPhotos() }
+        Divider()
+        PermRow("phone", "전화 걸기", "맥에서 누른 번호로 이 폰이 바로 전화를 걸어요. 끄면 다이얼러에 번호만 채워요.", p.call) { a.askCall() }
     }
 }
 
@@ -439,6 +453,32 @@ private fun PermRow(icon: String, title: String, why: String, granted: Boolean, 
     }
 }
 
+// ── 3-1. 페어링 ─────────────────────────────────────────────────────
+
+@Composable
+private fun PairCard(m: HomeModel, a: HomeActions) {
+    Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (m.paired) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Ic("circle-check", P.ok, 16.dp); Spacer(Modifier.width(8.dp))
+                Text("페어링됨", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = P.text)
+                Spacer(Modifier.width(8.dp))
+                SelectionContainer { MonoTag(m.pairedTo) }
+            }
+            Text("토큰은 이 폰의 Keystore 키로 암호화해 두었어요. 맥을 바꾸거나 토큰을 새로 받으려면 다시 페어링하세요.",
+                fontSize = 13.sp, lineHeight = 19.sp, color = P.dim)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Btn("다시 페어링", { m.pairOpen = true }, icon = "camera")
+                Btn("페어링 지우기", { a.forgetPairing() }, kind = BtnKind.Danger)
+            }
+        } else {
+            Text("맥에서 clipbridge-pair 를 실행하고, 여기서 QR 을 읽거나 코드를 입력하세요. 페어링 전에는 맥과 주고받지 않아요.",
+                fontSize = 13.sp, lineHeight = 19.sp, color = P.dim)
+            Btn("맥과 페어링", { m.pairOpen = true }, kind = BtnKind.Primary, icon = "camera", modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
 // ── 4. 도움말·정보 ───────────────────────────────────────────────────
 
 @Composable
@@ -446,7 +486,7 @@ private fun HowItWorks() {
     Collapsible("어떻게 동작하나요?", "help", "왜 한쪽만 자동인지") {
         Para("안드로이드는 화면에 떠 있지 않은 앱이 클립보드를 «읽는» 것을 막아요. 하지만 «쓰는» 것은 막지 않아요.")
         Para("그래서 맥 → 폰은 자동으로 되고, 폰 → 맥은 타일이나 공유처럼 한 번 눌러 주는 동작이 필요해요. 그 순간만큼은 ClipBridge 가 앞에 뜨기 때문에 클립보드를 읽을 수 있어요.")
-        Para("맥과 폰은 Tailscale 사설망으로만 이야기해요. 같은 폰의 다른 앱은 토큰이 없어 끼어들 수 없어요.")
+        Para("맥과 폰은 Tailscale 사설망으로만 이야기해요. 토큰은 페어링 때 이 폰만을 위해 만든 값이라, 같은 폰의 다른 앱이나 다른 기기는 끼어들 수 없어요.")
     }
 }
 

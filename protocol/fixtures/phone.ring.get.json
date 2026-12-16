@@ -1,0 +1,22 @@
+{
+  "id": "phone.ring.get",
+  "about": "지금 울리는 중인지와 남은 초",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/ring",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "ringing": true,
+      "seconds": "<int>"
+    }
+  }
+}
