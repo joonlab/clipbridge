@@ -233,7 +233,7 @@ class ProtocolFixtureTest {
 
     private val phoneCases: Map<String, (JSONObject) -> Unit> = mapOf(
         "phone.health.anon" to { fx -> assertReply(fx, """{"ok":true}""") },
-        "phone.health.auth" to { fx -> assertReply(fx, PhoneApi.health("Fixture Phone", "100.64.0.1:8788", true, false, true)) },
+        "phone.health.auth" to { fx -> assertReply(fx, PhoneApi.health("Fixture Phone", "100.64.0.1:8788", true, false, true, false)) },
         "phone.clip.post" to { fx ->
             val text = fx.req().getJSONObject("body").getString("text")
             assertReply(fx, PhoneApi.clipReply(true, text.length))
@@ -363,8 +363,14 @@ class ProtocolFixtureTest {
         },
         "phone.call-dial.post" to { fx ->
             assertEquals("12345", PhoneApi.parseDial(fx.req().getJSONObject("body").getJSONObject("json").toString()))
-            assertReply(fx, PhoneApi.dialReply(false, "알림으로 보냄"))
-            assertReply(fx, PhoneApi.dialReply(true, "다이얼러를 열었다"))
+            assertReply(fx, PhoneApi.dialReply(Calls.DialResult(true, Calls.DialMode.CALL, "전화를 걸었다")))
+            assertReply(fx, PhoneApi.dialReply(Calls.DialResult(false, Calls.DialMode.CALL, "알림으로 보냄")))
+        },
+        "phone.call-dial.fallback" to { fx ->
+            assertEquals("12345", PhoneApi.parseDial(fx.req().getJSONObject("body").getJSONObject("json").toString()))
+            assertReply(fx, PhoneApi.dialReply(Calls.DialResult(true, Calls.DialMode.DIAL, "다이얼러를 열었다")))
+            assertTrue("권한이 없을 때 mode 는 dial 이어야 한다", match(fx.resJson(),
+                JSONObject(PhoneApi.dialReply(Calls.DialResult(true, Calls.DialMode.CALL, "x"))), "$").isNotEmpty())
         },
         "phone.call-dial.bad" to { fx ->
             assertNull(PhoneApi.parseDial(fx.req().getJSONObject("body").getJSONObject("json").toString()))

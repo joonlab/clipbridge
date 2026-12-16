@@ -95,7 +95,7 @@ QR 에는 맥 주소·포트·일회용 코드만 담습니다. 기기 토큰은
 
 | 메서드·경로 | 보내는 쪽 | 요청 | 응답(200) | 표본 |
 |---|---|---|---|---|
-| `GET /health` | CLI | 토큰 없어도 됨 | 토큰 없음 `{"ok":true}`, 토큰 맞음 `{"ok","device","bound","canOpenDirectly","canSendSms","canReadSms"}` | `phone.health.*` |
+| `GET /health` | CLI | 토큰 없어도 됨 | 토큰 없음 `{"ok":true}`, 토큰 맞음 `{"ok","device","bound","canOpenDirectly","canSendSms","canReadSms","canCall"}` | `phone.health.*` |
 | `POST /clip` | `clipd`(push_to_phone), `cli/clip2phone` | `Content-Type: text/plain; charset=utf-8`, 본문 = 글 | `{"ok":true,"chars":<글자 수>}` | `phone.clip.post` |
 | `POST /open` | `cli/link2phone` | 본문 = URL | `{"ok":true,"opened":<바로 열었나>,"note":"…"}` | `phone.open.post` |
 | `POST /file` | `cli/file2phone` | `X-Filename`, `X-Mime`, 본문 = 파일 바이트 | `{"ok":true,"saved":"<저장한 이름>"}` | `phone.file.post` |
@@ -117,7 +117,7 @@ QR 에는 맥 주소·포트·일회용 코드만 담습니다. 기기 토큰은
 | `GET /photos/<id>` | `cli/phone-photos get` | `Range: bytes=<시작>-` 이면 이어 받기 | 본문 = 원본 바이트(200, Range 면 206 과 `Content-Range`), `X-Filename`(URLEncoder), `Accept-Ranges: bytes` | `phone.photos.original*`, `phone.photos.gone` |
 | `GET /call` | `cli/phone-call status` | | `{"ok":true,"access":<알림 접근이 있나>,"calls":[{"key","pkg","state","name","number","actions"}]}` | `phone.call.get` |
 | `POST /call/action` | `clipd`(맥 통화 알림의 버튼), `cli/phone-call answer\|decline\|hangup` | JSON `{"key","action":"answer"\|"decline"\|"hang_up"}` | `{"ok":true}` | `phone.call-action.*` |
-| `POST /call/dial` | `cli/phone-call <번호>` | JSON `{"number"}` | `{"ok":true,"opened":<다이얼러를 바로 열었나>,"note":"…"}` | `phone.call-dial.*` |
+| `POST /call/dial` | `cli/phone-call <번호>` | JSON `{"number"}` | `{"ok":true,"opened":<화면을 바로 열었나>,"mode":"call"\|"dial","note":"…"}` | `phone.call-dial.*` |
 | `GET /sms?limit=&q=&with=` | `cli/phone-sms` | `limit` 1~500(기본 30), `q` 본문 검색, `with` 상대 번호 | `{"ok":true,"canRead":…,"messages":[{"address","body","date","incoming","read"}]}` | `phone.sms.get` |
 
 - `/notify/open` 의 `ok:true` 는 폰이 `contentIntent` 를 보냈다는 뜻이고 화면이 열렸다는 보장은 아닙니다. `locked:true` 면 폰 잠금을 풀어야 보이거나 기기에 따라 열리지 않습니다. `direct:false` 면(**다른 앱 위에 표시** 미허용) Android 가 뒤에서 화면을 띄우는 것을 막을 수 있습니다. 두 경우 `clipd` 는 맥에 안내 알림을 한 줄 띄웁니다. 맥 알림이 시간이 지나 사라진 것(alerter `timeout`)은 폰에 보내지 않습니다.
@@ -291,7 +291,7 @@ android/gradlew -p android :app:testDebugUnitTest
 - `name` 은 `EXTRA_CALL_PERSON` 의 이름, 없으면 알림 제목입니다. `number` 는 그 Person 의 `tel:` 주소에서 읽고 없으면 `null` 입니다. `actions` 는 상태에 맞는 것(수신 중 `answer`·`decline`, 통화 중 `hang_up`) 중 알림에 실제로 있는 것만 담습니다.
 - 보내는 때(`Calls.Tracker`): 상태·이름·번호·동작이 바뀔 때만 보냅니다. 같은 값으로 다시 게시된 알림(통화 시간 표시 갱신 등)은 보내지 않습니다. 알고 있던 통화 알림이 사라지면 `ended` 를 한 번 보냅니다. 알림 리스너가 다시 붙으면 떠 있는 통화를 다시 읽고, 그 사이 사라진 통화는 `ended` 로 보냅니다.
 - 맥 clipd 는 `ringing` 이면 제목(이름 또는 번호)과 "전화가 왔어요", 버튼 **받기**·**거절**, `active` 면 "통화 중"과 **끊기** 를 alerter 로 띄웁니다. 같은 `key` 는 갈아끼우고, `ended` 는 떠 있던 알림을 치웁니다. 버튼을 누르면 `POST /call/action` 을 보냅니다. 맥 알림을 그냥 닫거나 본문을 누르면 아무것도 보내지 않습니다(닫기가 거절이 되면 안 되므로). alerter 가 없으면 `ringing` 만 버튼 없는 알림으로 띄웁니다. 이름·번호는 clipd 로그에 남기지 않습니다.
-- 폰은 `/call/action` 을 받으면 통화 알림 자신의 PendingIntent 를 보냅니다. CallStyle 알림은 `EXTRA_ANSWER_INTENT`·`EXTRA_DECLINE_INTENT`·`EXTRA_HANG_UP_INTENT`, 아니면 이름 규칙으로 고른 버튼입니다. 그래서 `ANSWER_PHONE_CALLS`·`CALL_PHONE` 권한을 받지 않습니다.
-- 걸기 `POST /call/dial` 은 `ACTION_DIAL` 로 다이얼러에 번호만 채워 엽니다. 통화 버튼은 폰에서 누릅니다. 백그라운드에서 화면을 열 수 없으면(**다른 앱 위에 표시**가 꺼져 있음) 탭하면 다이얼러가 열리는 알림을 띄우고 `opened:false` 입니다.
+- 폰은 `/call/action` 을 받으면 통화 알림 자신의 PendingIntent 를 보냅니다. CallStyle 알림은 `EXTRA_ANSWER_INTENT`·`EXTRA_DECLINE_INTENT`·`EXTRA_HANG_UP_INTENT`, 아니면 이름 규칙으로 고른 버튼입니다. 그래서 받기·거절·끊기에는 `ANSWER_PHONE_CALLS` 권한을 받지 않습니다.
+- 걸기 `POST /call/dial`: 폰 앱에 **전화 걸기**(`CALL_PHONE`) 권한이 있으면 `ACTION_CALL` 로 바로 걸고 `mode:"call"` 입니다. 권한이 없으면 `ACTION_DIAL` 로 다이얼러에 번호만 채우고 `mode:"dial"` 입니다(오류가 아니라 200). 권한 여부는 토큰을 붙인 `GET /health` 의 `canCall` 로도 볼 수 있습니다. 백그라운드에서 화면을 열 수 없으면(**다른 앱 위에 표시**가 꺼져 있음) 탭하면 걸리는(또는 다이얼러가 열리는) 알림을 띄우고 `opened:false` 입니다. `mode` 가 없는 응답은 이 기능 전의 앱이며 항상 다이얼러입니다.
 - 번호 규칙(`Calls.dialNumber`, 맥 CLI 는 `_phone_extras.dial_number` 로 같은 규칙): 공백·하이픈·괄호·점을 지우고, 숫자와 `*` `#` `,` `;`, 맨 앞 `+` 만 남아야 하며, 숫자는 2~20개입니다.
-- 구조는 Unison(MIT) 의 CallReader·CallBridge 를 참고했습니다(NOTICE). Unison 은 `CALL_PHONE` 권한으로 바로 걸지만, ClipBridge 는 권한을 줄이려고 다이얼러를 여는 데서 멈춥니다.
+- 구조는 Unison(MIT) 의 CallReader·CallBridge 를 참고했습니다(NOTICE). Unison 처럼 `CALL_PHONE` 이 있으면 바로 걸고, 없으면 다이얼러로 내려갑니다.

@@ -216,8 +216,17 @@ def dial_result_text(resp):
         return "응답을 읽지 못했다", False
     if not resp.get("ok"):
         return "실패: " + ERRORS.get(resp.get("error"), str(resp.get("error"))), False
+    # mode: call = 폰이 바로 걸었다(«전화 걸기» 권한 있음), dial = 권한이 없어 다이얼러에 번호만 채웠다.
+    # mode 가 없는 응답은 예전 앱(항상 다이얼러)이다.
+    called = resp.get("mode") == "call"
     if resp.get("opened"):
-        return "폰 다이얼러에 번호를 채웠다. 폰에서 통화 버튼을 누를 것", True
+        if called:
+            return "폰에서 전화를 걸었다", True
+        return ("폰 다이얼러에 번호를 채웠다. 폰에서 통화 버튼을 누를 것"
+                + ("" if "mode" not in resp else
+                   " (바로 걸려면 폰 ClipBridge 앱 권한 카드에서 «전화 걸기»를 허용)")), True
+    if called:
+        return "폰에 알림을 띄웠다. 알림을 누르면 바로 전화가 걸린다(«다른 앱 위에 표시»를 켜면 알림 없이 걸린다)", True
     return "폰에 알림을 띄웠다. 알림을 누르면 다이얼러에 번호가 채워진다(«다른 앱 위에 표시»를 켜면 바로 열린다)", True
 
 

@@ -22,7 +22,12 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <!-- 통화: 받기·거절·끊기는 통화 알림의 PendingIntent 를 쓰고(알림 접근), 걸기는 ACTION_DIAL 이라 전화 권한을 받지 않는다 -->
+    <!-- 통화: 받기·거절·끊기는 통화 알림의 PendingIntent 를 쓴다(알림 접근, 전화 권한 없음).
+         맥에서 걸기는 «전화 걸기»(CALL_PHONE, 런타임 승인)가 있으면 바로 걸고(ACTION_CALL), 없으면 다이얼러에 번호만 채운다(ACTION_DIAL).
+         통화 상태·통화 기록을 읽는 권한(READ_PHONE_STATE·READ_CALL_LOG)은 받지 않는다 -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- CALL_PHONE 은 telephony 기능을 «필수»로 끌어들인다. 전화가 없는 태블릿에도 설치되게 선택으로 둔다 -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- 맥과 페어링할 때 QR 을 읽는다(런타임 승인 필요). 카메라가 없어도 코드 직접 입력으로 된다 -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />

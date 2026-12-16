@@ -202,7 +202,8 @@ object PhoneApi {
     // ── 응답 만들기 ───────────────────────────────────────────────────────
 
     /** 토큰이 맞을 때의 /health. 토큰이 없으면 서비스가 {"ok":true} 만 보낸다 */
-    fun health(device: String, bound: String, canOpenDirectly: Boolean, canSendSms: Boolean, canReadSms: Boolean): String =
+    fun health(device: String, bound: String, canOpenDirectly: Boolean, canSendSms: Boolean, canReadSms: Boolean,
+               canCall: Boolean): String =
         JSONObject()
             .put("ok", true)
             .put("device", device)
@@ -210,6 +211,7 @@ object PhoneApi {
             .put("canOpenDirectly", canOpenDirectly)
             .put("canSendSms", canSendSms)
             .put("canReadSms", canReadSms)
+            .put("canCall", canCall)
             .toString()
 
     fun clipReply(ok: Boolean, chars: Int): String = JSONObject().put("ok", ok).put("chars", chars).toString()
@@ -307,8 +309,16 @@ object PhoneApi {
     fun callReply(failure: String?): String =
         if (failure == null) JSONObject().put("ok", true).toString() else error(failure)
 
-    fun dialReply(opened: Boolean, note: String): String =
-        JSONObject().put("ok", true).put("opened", opened).put("note", note).toString()
+    /**
+     * POST /call/dial 응답. mode 는 call(바로 걸었다)·dial(전화 걸기 권한이 없어 다이얼러에 번호만 채웠다),
+     * opened 는 화면을 바로 띄웠는지(false 면 탭하면 열리는 알림을 띄웠다).
+     */
+    fun dialReply(r: Calls.DialResult): String = JSONObject()
+        .put("ok", true)
+        .put("opened", r.opened)
+        .put("mode", r.mode.wire)
+        .put("note", r.note)
+        .toString()
 
     /** GET /call — 지금 폰에 떠 있는 통화. access=false 면 알림 접근이 꺼져 있어 읽지 못했다 */
     fun callList(access: Boolean, calls: List<CallInfo>): String = JSONObject()

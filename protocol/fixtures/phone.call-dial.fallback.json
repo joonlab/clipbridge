@@ -1,0 +1,28 @@
+{
+  "id": "phone.call-dial.fallback",
+  "about": "«전화 걸기» 권한이 없으면 다이얼러에 번호만 채운다(ACTION_DIAL, mode=dial). 통화 버튼은 폰에서 누른다. 오류가 아니라 200 이다",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "POST",
+    "path": "/call/dial",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "json": {
+        "number": "12345"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "opened": "<bool>",
+      "mode": "dial",
+      "note": "<string>"
+    }
+  }
+}

@@ -1,6 +1,7 @@
 package kr.joonlab.clipbridge.core
 
 import kr.joonlab.clipbridge.NotPairedException
+import kr.joonlab.clipbridge.extras.Calls
 import kr.joonlab.clipbridge.extras.Photos
 import kr.joonlab.clipbridge.extras.Ring
 import kr.joonlab.clipbridge.wire.FileTransfer
@@ -83,7 +84,8 @@ class PhoneHttpCore(
                 bound = backend.boundTo(),
                 canOpenDirectly = backend.canOpenDirectly(),
                 canSendSms = backend.canSendSms(),
-                canReadSms = backend.canReadSms()))
+                canReadSms = backend.canReadSms(),
+                canCall = backend.canCall()))
             return
         }
         if (!authorized) {
@@ -227,12 +229,12 @@ class PhoneHttpCore(
                 reply(out, PhoneApi.callStatus(failure), PhoneApi.callReply(failure))
             }
 
-            // 다이얼러에 번호만 채워 연다(ACTION_DIAL). 통화 버튼은 폰에서 누른다
+            // 맥에서 건 전화. «전화 걸기» 권한이 있으면 바로 걸고(ACTION_CALL), 없으면 다이얼러에 번호만 채운다(ACTION_DIAL)
             "/call/dial" -> {
                 val number = PhoneApi.parseDial(body) ?: return reply(out, 400, PhoneApi.error("bad number"))
-                val (opened, note) = backend.dial(number)
-                backend.received("📞 다이얼러")
-                reply(out, 200, PhoneApi.dialReply(opened, note))
+                val r = backend.dial(number)
+                backend.received(if (r.mode == Calls.DialMode.CALL) "📞 전화 걸기" else "📞 다이얼러")
+                reply(out, 200, PhoneApi.dialReply(r))
             }
 
             "/sms" -> {

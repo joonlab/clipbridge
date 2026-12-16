@@ -134,6 +134,19 @@ class PhoneHttpCoreTest {
         assertEquals(listOf("call-1" to Calls.Action.ANSWER), backend.callActions)
     }
 
+    @Test fun dialCallsOrFallsBackToDialer() {
+        // «전화 걸기» 권한이 없으면 다이얼러로 폴백하고 응답 mode 로 알린다. /health 의 canCall 도 같은 값
+        var r = post("/call/dial", """{"number":"02-123-4567"}""")
+        assertEquals(200, r.status)
+        assertEquals("dial", JSONObject(r.body).getString("mode"))
+        assertEquals(false, JSONObject(get("/health").body).getBoolean("canCall"))
+        backend.callPermission = true
+        r = post("/call/dial", """{"number":"02-123-4567"}""")
+        assertEquals("call", JSONObject(r.body).getString("mode"))
+        assertEquals(true, JSONObject(get("/health").body).getBoolean("canCall"))
+        assertEquals(400, post("/call/dial", """{"number":"call me"}""").status)
+    }
+
     @Test fun fetchNeedsPairingAndValidBody() {
         val id = "a".repeat(64)
         assertEquals(400, post("/fetch", """{"id":"x","name":"a.bin","size":3}""").status)

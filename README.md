@@ -61,7 +61,7 @@
 | 폰 찾기 | `phone-ring`(30초) · `phone-ring -s 60` · `phone-ring stop` · `phone-ring status` | 알람 볼륨을 최대로 올려 울리고 손전등을 깜빡입니다. 5~120초로 맞추고, 끄면 알람 볼륨을 원래 값으로 되돌립니다(울리다 앱이 죽어도 다시 뜰 때 되돌립니다). 폰에서는 알림의 **끄기**나 볼륨 버튼으로 끕니다 |
 | 폰 사진 둘러보기·받기 | `phone-photos albums` · `phone-photos list [앨범id] [--limit N] [--cursor 커서]` · `phone-photos get <사진id>… [-o 폴더]` · `phone-photos thumb <사진id>` | 폰 앱에서 **사진 보기**를 허용해야 합니다. Android 14+ 에서 **선택한 사진만**을 고르면 그 사진만 보입니다. 사진만 다루고 동영상은 다루지 않습니다. 원본 받기가 끊기면 다시 실행할 때 받은 자리부터 이어 받습니다 |
 | 전화 받기·거절·끊기 | 전화가 오면 맥 알림에 **받기**·**거절** 버튼이 뜹니다(통화 중에는 **끊기**). 명령으로는 `phone-call status` · `phone-call answer / decline / hangup` | 폰 통화 알림의 버튼을 대신 누르므로 전화 권한이 필요 없고, 알림 접근만 켜면 됩니다. 맥 알림을 그냥 닫으면 아무 일도 하지 않습니다. 삼성 다이얼러에서는 아직 실기로 확인하지 않았습니다(아래 "알려진 한계") |
-| 맥에서 전화 걸기 | `phone-call <번호>` | 폰 다이얼러에 번호를 채워 엽니다. 통화 버튼은 폰에서 누릅니다(전화 권한을 받지 않으려고 바로 걸지 않습니다) |
+| 맥에서 전화 걸기 | `phone-call <번호>` | 폰 앱에서 **전화 걸기**를 허용했으면 폰이 바로 겁니다. 허용하지 않았으면 다이얼러에 번호만 채우고 통화 버튼은 폰에서 누릅니다. 어느 쪽이었는지 명령 결과에 나옵니다 |
 | 문자 읽기 | `phone-sms` · `phone-sms read <번호>` · `phone-sms search <키워드>` | 읽기 전용이 기본. `send` 는 매번 확인을 묻고, 실제 발송은 검증하지 않았습니다 |
 | 폰 화면 미러링 | `phone` · `phone off`(폰 화면은 끈 채) · `phone light` · `phone stop` · `make-mirror-app` | scrcpy 래퍼. APK 를 창에 끌어다 놓으면 설치됩니다. `make-mirror-app` 을 한 번 실행하면 「폴드8 화면」「폴드8 화면 (폰 끄고)」 런처 앱이 생겨 Dock·Spotlight·Raycast 에서 클릭 한 번으로 무선 미러링을 엽니다 |
 | 폰을 맥 보조 모니터로 | `screen2 [해상도]` · `screen2 stop` | DeskPad(가상 디스플레이) + Deskreen CE(브라우저 스트리밍). 보기 전용 |
@@ -161,9 +161,12 @@ clipbridge-deploy
 adb shell appops set kr.joonlab.clipbridge SYSTEM_ALERT_WINDOW allow   # 링크 바로 열기
 adb shell cmd notification allow_listener kr.joonlab.clipbridge/kr.joonlab.clipbridge.NotifyMirror
 adb shell pm grant kr.joonlab.clipbridge android.permission.READ_SMS   # 문자 읽기
+adb shell pm grant kr.joonlab.clipbridge android.permission.CALL_PHONE # 맥에서 누른 번호로 바로 걸기
 ```
 
 알림 접근과 문자 권한은 민감합니다. 필요한 것만 켜세요.
+
+**전화 걸기**(`CALL_PHONE`)를 받는 이유: 맥에서 `phone-call <번호>` 를 쳤을 때 폰이 다이얼러를 거치지 않고 바로 걸게 하려는 것입니다. 이 권한으로는 전화를 거는 것만 할 수 있고, 통화 기록·통화 상태·전화번호는 읽지 못합니다(`READ_CALL_LOG`·`READ_PHONE_STATE` 는 받지 않습니다). 허용하지 않아도 걸기는 다이얼러에 번호를 채우는 방식으로 계속 됩니다.
 
 **5. 맥과 페어링**
 
@@ -221,7 +224,7 @@ clipbridge-pair            # QR 과 8자리 코드를 보여 주고, 폰에서 �
 | `phone-media` | `phone-media` · `toggle` · `play` / `pause` · `next` / `prev` · `--app <패키지>` · `--json` |
 | `phone-ring` | `phone-ring` · `-s 60` · `stop` · `status` |
 | `phone-photos` | `albums` · `list [앨범id] [--limit N] [--cursor 커서]` · `get <사진id>… [-o 폴더]` · `thumb <사진id> [-o 파일]` · `--json` |
-| `phone-call` | `phone-call <번호>`(다이얼러만 엶) · `status` · `answer` / `decline` / `hangup` · `--key <key>` · `--json` |
+| `phone-call` | `phone-call <번호>`(권한이 있으면 바로 걸고, 없으면 다이얼러에 번호만 채움) · `status` · `answer` / `decline` / `hangup` · `--key <key>` · `--json` |
 | `clipbridge-deploy` | 빌드 → adb 설치 → 앱 실행 → 수신 서버 확인 |
 | `phone` · `phone-cam` · `screen2` · `phone-home` · `make-mirror-app` | 미러링·웹캠·보조 모니터·홈 화면 정리(위 "기능" 표) |
 
@@ -270,7 +273,7 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 | 맥 파일을 아무거나 내주는 것 | `GET /files/<id>` 는 `file2phone` 이 내보낼 목록(outbox)에 올린 파일만, 올린 뒤 바뀌지 않았을 때만 내줍니다(바뀌면 410). 목록은 맥 CLI 로만 만들고 24시간 뒤 지웁니다 | `test_transfer.py` |
 | 깨진 파일·이미지 저장 | 받은 파일은 SHA-256 이 id 와 같을 때만 받은 파일 폴더로 옮기고, 다르면 지운 뒤 422 입니다. 클립보드 이미지는 PNG 서명을 확인하고 10MB 를 넘으면 413 입니다 | `test_transfer.py`, `test_protocol_fixtures.py` |
 | 로그에 내용이 남는 것 | 맥 로그에는 클립보드·알림의 내용 대신 글자 수만 남깁니다. 알림 답장 글, 통화 상대 이름·번호는 남기지 않고, 열어 준 주소는 호스트만 남깁니다. 비밀번호 관리자가 표시한(concealed) 클립보드 항목은 폰으로 보내지 않습니다 | `test_protocol_fixtures.py`, `scripts/e2e.sh`(통화 상대 이름이 로그에 없는지) |
-| 권한 늘리기 | 전화 받기·거절·끊기는 통화 알림의 버튼을 누르는 방식이라 `CALL_PHONE`·`ANSWER_PHONE_CALLS` 를 받지 않습니다. 걸기는 다이얼러에 번호만 채웁니다. 사진은 이미지 권한만 받고 동영상 권한은 받지 않습니다 | `CallsTest`, `PhotosTest` |
+| 권한 늘리기 | 전화 받기·거절·끊기는 통화 알림의 버튼을 누르는 방식이라 `ANSWER_PHONE_CALLS` 를 받지 않습니다. 전화 권한은 바로 걸기용 `CALL_PHONE` 하나뿐이고, 허용하지 않으면 다이얼러에 번호만 채웁니다. 통화 기록·통화 상태 권한은 받지 않습니다. 사진은 이미지 권한만 받고 동영상 권한은 받지 않습니다 | `CallsTest`, `PhotosTest` |
 | 폰 찾기 벨이 멈추지 않는 것 | 벨은 5~120초로 맞추고, 끝나면 알람 볼륨과 손전등을 되돌립니다. 폰에서는 알림의 **끄기**나 볼륨 버튼으로 끕니다 | `RingTest`, `ProtocolFixtureTest` |
 
 ### 토큰을 가진 쪽이 할 수 있는 일
@@ -278,7 +281,7 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 토큰은 "내 기기"라는 증명이라서, 토큰을 가진 쪽은 아래 일을 할 수 있습니다. 쓰지 않는 기능은 폰 권한을 주지 않으면 같이 막힙니다.
 
 - 맥 `clipd`: 맥 클립보드 읽기·쓰기(`/clip`), 파일·이미지 넣기, 맥 브라우저에서 주소 열기(`/open`), 맥 알림 띄우기(`/notify`, `/call`).
-- 폰 수신 서버: 폰 클립보드 쓰기, 파일 받게 하기(`/fetch`), 문자 읽기·보내기(`/sms`, `READ_SMS`·`SEND_SMS` 권한이 있을 때), 알림에 답장·버튼·닫기·열기(`/notify/*`, 알림 접근이 있을 때), 미디어 조작·벨 울리기, 사진 목록·원본 읽기(**사진 보기** 권한이 있을 때), 전화 받기·거절·끊기(알림 접근이 있을 때). `phone-sms send` 는 매번 확인을 묻지만, 이 확인은 CLI 에만 있고 `/sms` 를 직접 부르면 묻지 않습니다.
+- 폰 수신 서버: 폰 클립보드 쓰기, 파일 받게 하기(`/fetch`), 문자 읽기·보내기(`/sms`, `READ_SMS`·`SEND_SMS` 권한이 있을 때), 알림에 답장·버튼·닫기·열기(`/notify/*`, 알림 접근이 있을 때), 미디어 조작·벨 울리기, 사진 목록·원본 읽기(**사진 보기** 권한이 있을 때), 전화 받기·거절·끊기(알림 접근이 있을 때), 아무 번호로 전화 걸기(**전화 걸기** 권한이 있을 때, 없으면 다이얼러에 번호만 채움). 전화 걸기는 요금이 나갈 수 있는 동작이라 쓰지 않으면 허용하지 마세요. `phone-sms send` 는 매번 확인을 묻지만, 이 확인은 CLI 에만 있고 `/sms` 를 직접 부르면 묻지 않습니다.
 
 ### 알려진 한계
 
@@ -340,7 +343,7 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 - `UrlPickTest`: 공유 글에서 http·https 주소 고르기, 다른 스킴 거절.
 - `UploadSourceTest`: 폰 → 맥 파일의 SHA-256. 평소에는 원본을 두 번만 열고, 두 번째 열기 실패·길이 다름·보내는 중 내용 바뀜(맥 422)·짧아짐이면 캐시로 복사해 다시 보내고, 보낸 뒤(실패해도) 복사본을 지우는지. 맥은 `/files` 만 흉내 내는 127.0.0.1 서버입니다.
 - `BatteryTest`·`MediaTest`·`RingTest`: 배터리를 맥에 보낼지(온도만 바뀌면 보내지 않음, 30분마다, 실패 뒤 60초 쉼), 미디어 대상 고르기·toggle·이전 곡 되감기·실패 코드, 벨 시간 5~120초·울리는 중 다시 시작하면 끝날 시각만 늦추기·두 번 끄지 않기, 끝날 때 볼륨·손전등을 되돌리는 코드가 남아 있는지, 원래 볼륨 저장·복원·삭제(울리다 죽은 뒤 다시 뜰 때 복원, 남은 값이 지금 최대 볼륨보다 우선, 되돌리기 실패 시 남겨 둠).
-- `PhotosTest`·`CallsTest`: 사진 권한 범위, 경로·커서·limit 검사, 같은 초에 들어온 사진을 건너뛰지 않는 쪽 나누기, 썸네일 크기, Range. 다이얼러 버튼 이름 → 받기·거절·끊기 규칙(**메시지로 거절**·**스피커** 같은 이름을 잘못 잡지 않는지 포함), 통화 상태 판정, 번호 규칙, 매니페스트에 전화·동영상 권한이 없는지.
+- `PhotosTest`·`CallsTest`: 사진 권한 범위, 경로·커서·limit 검사, 같은 초에 들어온 사진을 건너뛰지 않는 쪽 나누기, 썸네일 크기, Range. 다이얼러 버튼 이름 → 받기·거절·끊기 규칙(**메시지로 거절**·**스피커** 같은 이름을 잘못 잡지 않는지 포함), 통화 상태 판정, 번호 규칙, 걸기 방식(권한이 있으면 바로 걸기, 없으면 다이얼러), 매니페스트의 전화 권한이 `CALL_PHONE` 하나뿐인지.
 
 ### 프로토콜 표본(fixtures)
 
@@ -388,7 +391,7 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 - **12월에 넣은 기능은 아직 실기에서 확인하지 않았습니다.** 페어링(QR·Keystore), 알림 답장·삭제 동기화, 파일 이어받기, 클립보드 이미지, **맥에서 열기**, 배터리, 미디어, 벨, 사진, 통화는 빌드, JVM·파이썬 테스트, `scripts/e2e.sh` 까지만 확인했습니다. 폰에서 볼 항목과 방법은 [docs/VERIFY.md](docs/VERIFY.md) 에 있습니다.
 - alerter 는 답장 칸과 버튼을 한 알림에 같이 보여 주지 못합니다. 그래서 답장 칸이 있는 알림은 맥에서 답장 칸만 보입니다. 맥 알림은 대화(알림 key)마다 따로 뜨고, 앱 하나에 3개·전체 20개까지만 남습니다(`server/macnotify.py` 의 `PER_APP`·`MAX_LIVE`). `clipd` 가 다시 시작되면 떠 있던 맥 알림에 반응해도 폰으로 가지 않습니다.
 - **삼성 다이얼러에서 받기·거절이 되는지는 실기로 확인하지 않았습니다.** CallStyle 알림(Android 12+ 표준)이면 버튼 이름을 보지 않고 알림이 알려 주는 받기·거절·끊기 동작을 그대로 씁니다. CallStyle 이 아닌 통화 알림은 버튼 이름으로 동작을 고르는데, 삼성 다이얼러의 실제 이름이 규칙(**응답**·**거절**·**종료** 등, `extras/Calls.kt` 의 `labelKind`)과 다르면 맥 알림에 버튼이 빠지거나 `phone-call answer` 가 "누를 통화가 없다"로 끝납니다. 이름이 다르면 `labelKind` 목록에 넣고 `CallsTest` 에 한 줄 더하면 됩니다.
-- 맥에서 **전화 걸기**는 다이얼러를 여는 데서 멈춥니다. 바로 걸려면 `CALL_PHONE` 권한과 `ACTION_CALL` 이 필요한데, 권한을 줄이려고 넣지 않았습니다. 화면이 꺼져 있거나 **다른 앱 위에 표시**가 꺼져 있으면 다이얼러 대신 알림이 뜹니다.
+- 맥에서 **전화 걸기**는 화면이 꺼져 있거나 **다른 앱 위에 표시**가 꺼져 있으면 바로 걸지 못하고 알림이 뜹니다(누르면 걸립니다). **전화 걸기** 권한이 없으면 다이얼러에 번호만 채웁니다. 긴급 번호는 Android 가 바로 걸기를 막고 다이얼러로 엽니다.
 - 미디어 목록의 앱 이름은 Android 11+ 의 패키지 공개 범위 때문에 앱에 따라 패키지 이름으로 나올 수 있습니다.
 - 배터리 보고는 폰 수신 서버(포그라운드 서비스)가 떠 있는 동안만 갑니다. 서비스가 꺼져 있으면 맥에는 마지막 값만 남습니다.
 - 폰 → 맥 파일은 보내기 전에 파일을 한 번 다 읽어 해시를 냅니다. 큰 동영상은 보내기 시작까지 몇 초 걸립니다.

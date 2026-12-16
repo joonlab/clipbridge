@@ -81,13 +81,25 @@ class CallsTest {
         assertEquals(listOf("k2"), t.current().map { it.key })
     }
 
-    @Test fun noPhonePermissionsInManifest() {
-        // 받기·거절은 알림 PendingIntent, 걸기는 ACTION_DIAL. 전화 권한을 받지 않는다
+    @Test fun phonePermissionsInManifest() {
+        // 받기·거절은 알림 PendingIntent 라 권한이 없다. 전화 권한은 바로 걸기용 CALL_PHONE 하나만 받는다
         val manifest = File("src/main/AndroidManifest.xml").readText()
-        for (p in listOf("CALL_PHONE", "ANSWER_PHONE_CALLS", "READ_PHONE_STATE", "READ_CALL_LOG", "MANAGE_OWN_CALLS"))
+        assertTrue(manifest.contains("android.permission.CALL_PHONE"))
+        for (p in listOf("ANSWER_PHONE_CALLS", "READ_PHONE_STATE", "READ_CALL_LOG", "MANAGE_OWN_CALLS", "PROCESS_OUTGOING_CALLS"))
             assertFalse("매니페스트에 $p 가 있으면 안 된다", manifest.contains("android.permission.$p"))
+        // CALL_PHONE 때문에 전화 없는 기기에서 설치가 막히지 않게
+        assertTrue(Regex("""android\.hardware\.telephony"\s+android:required="false"""").containsMatchIn(manifest))
         val src = File("src/main/java/kr/joonlab/clipbridge/CallWatch.kt").readText()
-        assertTrue(src.contains("Intent.ACTION_DIAL"))
-        assertFalse("ACTION_CALL(바로 걸기)은 CALL_PHONE 이 필요하다", Regex("""Intent\.ACTION_CALL\b""").containsMatchIn(src))
+        assertTrue("권한이 있으면 바로 건다", Regex("""Intent\.ACTION_CALL\b""").containsMatchIn(src))
+        assertTrue("권한이 없으면 다이얼러로 폴백한다", src.contains("Intent.ACTION_DIAL"))
+        assertTrue("걸기 전에 권한을 확인한다", src.contains("Manifest.permission.CALL_PHONE"))
+    }
+
+    @Test fun dialModeFallsBackWithoutPermission() {
+        assertEquals(Calls.DialMode.CALL, Calls.dialMode(canCall = true))
+        assertEquals(Calls.DialMode.DIAL, Calls.dialMode(canCall = false))
+        assertEquals(listOf("call", "dial"), Calls.DialMode.values().map { it.wire })
+        assertEquals(Calls.DialMode.DIAL, Calls.DialMode.of("dial"))
+        assertNull(Calls.DialMode.of("auto"))
     }
 }

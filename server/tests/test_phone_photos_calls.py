@@ -359,14 +359,32 @@ class PhoneCallCliTest(CliCase):
         self.assertEqual([q["method"] for q in phone.requests], ["GET"])
         self.assertIn("누를 통화가 없다", r.stderr)
 
-    def test_dial(self):
-        fx = fixture("phone.call-dial.post")
-        phone = self.phone({("POST", "/call/dial"): lambda req: dict(fx, response={
-            "status": 200, "json": {"ok": True, "opened": False, "note": "알림으로 보냄"}})})
+    def _dial(self, fid, opened):
+        fx = fixture(fid)
+        body = dict(fx["response"]["json"], opened=opened, note="표본")
+        phone = self.phone({("POST", "/call/dial"): lambda req: dict(fx, response={"status": 200, "json": body})})
         r = self.run_cli("phone-call", "12-345", phone_port=phone.port)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assert_sent(phone.requests[0], fx)
-        self.assertIn("알림을 띄웠다", r.stdout)
+        return r.stdout
+
+    def test_dial_calls_directly(self):
+        """«전화 걸기» 권한이 있으면 폰이 바로 건다(mode=call)."""
+        self.assertIn("전화를 걸었다", self._dial("phone.call-dial.post", True))
+        self.assertIn("바로 전화가 걸린다", self._dial("phone.call-dial.post", False))
+
+    def test_dial_fallback_says_why(self):
+        """권한이 없으면 다이얼러로 폴백하고, 맥 CLI 는 그 사실과 켜는 곳을 알려 준다."""
+        out = self._dial("phone.call-dial.fallback", True)
+        self.assertIn("다이얼러에 번호를 채웠다", out)
+        self.assertIn("전화 걸기", out)
+        self.assertIn("다이얼러에 번호가 채워진다", self._dial("phone.call-dial.fallback", False))
+
+    def test_dial_old_app_reply(self):
+        """mode 가 없는 예전 앱 응답도 읽는다(늘 다이얼러)."""
+        text, ok = load("_phone_extras").dial_result_text({"ok": True, "opened": True, "note": "x"})
+        self.assertTrue(ok)
+        self.assertEqual(text, "폰 다이얼러에 번호를 채웠다. 폰에서 통화 버튼을 누를 것")
 
     def test_bad_number_not_sent(self):
         phone = self.phone({})

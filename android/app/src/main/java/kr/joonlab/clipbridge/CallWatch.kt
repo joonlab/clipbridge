@@ -1,10 +1,12 @@
 package kr.joonlab.clipbridge
 
+import android.Manifest
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Person
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.service.notification.NotificationListenerService
@@ -17,13 +19,15 @@ import kr.joonlab.clipbridge.wire.MacClient
 import java.util.concurrent.Executors
 
 /**
- * 폰 통화를 맥에서 보고 받기·거절·끊기를 누른다. 전화 걸기는 다이얼러에 번호를 채워 연다.
+ * 폰 통화를 맥에서 보고 받기·거절·끊기를 누른다. 맥에서 건 전화는 «전화 걸기» 권한이 있으면 바로 걸고,
+ * 없으면 다이얼러에 번호를 채워 연다.
  *
  * - 통화 알림은 NotifyMirror(알림 접근)가 받아 여기로 넘긴다. 일반 알림 미러링으로는 보내지 않는다.
  * - 상태(수신 중·통화 중·끝남)가 바뀔 때만 맥 POST /call 로 보낸다(Calls.Tracker).
- * - 맥이 누른 동작은 통화 알림 자신의 PendingIntent 를 보낸다. 그래서 ANSWER_PHONE_CALLS·CALL_PHONE 같은
- *   권한이 없어도 된다. CallStyle(API 31+) 알림은 EXTRA_ANSWER_INTENT 등을, 예전 방식은 버튼 이름(Calls.labelKind)을 쓴다.
- * - 걸기는 ACTION_DIAL 이라 권한이 필요 없고, 통화 버튼은 사용자가 폰에서 누른다.
+ * - 맥이 누른 동작은 통화 알림 자신의 PendingIntent 를 보낸다. 그래서 ANSWER_PHONE_CALLS 같은 권한이 없어도 된다.
+ *   CallStyle(API 31+) 알림은 EXTRA_ANSWER_INTENT 등을, 예전 방식은 버튼 이름(Calls.labelKind)을 쓴다.
+ * - 걸기는 CALL_PHONE 이 허용돼 있으면 ACTION_CALL(바로 걸기), 아니면 ACTION_DIAL(번호만 채움, 통화 버튼은 폰에서).
+ *   응답의 mode 가 call·dial 로 어느 쪽이었는지 알려 준다.
  *
  * 삼성 다이얼러 알림에서 실제로 받기·거절이 되는지는 아직 실기에서 확인하지 않았다(README 알려진 한계).
  * 구조는 Unison(MIT)의 CallReader·CallBridge 를 참고했다(NOTICE).
@@ -80,10 +84,29 @@ object CallWatch {
         }
     }
 
-    /** 다이얼러에 번호를 채워 연다. 백그라운드 실행이 막히면 탭하면 열리는 알림을 띄운다(OpenLink 와 같은 방식) */
-    fun dial(ctx: Context, number: String): Pair<Boolean, String> {
-        val i = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return OpenLink.launch(ctx, i, "맥에서 건 전화", "탭하면 다이얼러에 번호가 채워져요", "다이얼러")
+    /** «전화 걸기»(CALL_PHONE) 권한이 있는지. 앱 권한 카드와 /health 의 canCall 도 이 값을 쓴다 */
+    fun canCall(ctx: Context): Boolean =
+        ctx.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * 맥에서 건 전화. 권한이 있으면 바로 걸고(ACTION_CALL), 없으면 다이얼러에 번호를 채운다(ACTION_DIAL).
+     * 백그라운드 실행이 막히면 탭하면 열리는 알림을 띄운다(OpenLink 와 같은 방식). ACTION_CALL 알림은 탭하면 바로 걸린다.
+     */
+    fun dial(ctx: Context, number: String): Calls.DialResult {
+        val tel = Uri.fromParts("tel", number, null)
+        if (Calls.dialMode(canCall(ctx)) == Calls.DialMode.CALL) {
+            val i = Intent(Intent.ACTION_CALL, tel).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                val (opened, note) = OpenLink.launch(ctx, i, "맥에서 건 전화", "탭하면 바로 전화를 걸어요", "전화를 걸었다")
+                return Calls.DialResult(opened, Calls.DialMode.CALL, note)
+            } catch (e: SecurityException) {
+                // 확인과 실행 사이에 권한이 꺼졌다. 다이얼러로 내려간다
+                Log.w(TAG, "바로 걸기 거절 → 다이얼러: ${e.javaClass.simpleName}")
+            }
+        }
+        val i = Intent(Intent.ACTION_DIAL, tel).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val (opened, note) = OpenLink.launch(ctx, i, "맥에서 건 전화", "탭하면 다이얼러에 번호가 채워져요", "다이얼러를 열었다")
+        return Calls.DialResult(opened, Calls.DialMode.DIAL, "전화 걸기 권한이 없어 번호만 채움 · $note")
     }
 
     // ── 알림 읽기 ──────────────────────────────────────────────────────────

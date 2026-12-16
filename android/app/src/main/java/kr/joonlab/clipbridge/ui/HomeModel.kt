@@ -125,11 +125,13 @@ class HomeModel(ctx: Context) {
     data class Perms(
         val notify: Boolean = true, val battery: Boolean = true, val overlay: Boolean = true,
         val listener: Boolean = true, val smsSend: Boolean = true, val smsRead: Boolean = true,
-        val photos: Boolean = true,
+        val photos: Boolean = true, val call: Boolean = true,
     ) {
         /** 앱 핵심(필수·권장)에서 빠진 개수 */
         val missingCore get() = listOf(notify, battery).count { !it }
-        val missingAll get() = listOf(notify, battery, overlay, listener, smsSend, smsRead, photos).count { !it }
+        val missingAll get() = listOf(notify, battery, overlay, listener, smsSend, smsRead, photos, call).count { !it }
+        /** 권한 카드의 줄 수 */
+        val total get() = 8
     }
 
     var perms by mutableStateOf(Perms()); private set
@@ -146,6 +148,7 @@ class HomeModel(ctx: Context) {
             smsSend = SmsSender.canSend(app),
             smsRead = SmsReader.canRead(app),
             photos = kr.joonlab.clipbridge.PhotoLibrary.access(app) != kr.joonlab.clipbridge.extras.Photos.Access.NONE,
+            call = kr.joonlab.clipbridge.CallWatch.canCall(app),
         )
     }
 

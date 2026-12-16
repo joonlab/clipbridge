@@ -74,6 +74,7 @@ interface HomeActions {
     fun askSmsSend()
     fun askSmsRead()
     fun askPhotos()
+    fun askCall()
     fun addTile()
     val canAddTile: Boolean
     /** 페어링을 마친 뒤(맥 확인·안내). */
@@ -372,7 +373,7 @@ private fun Step(icon: String, title: String, sub: String, trailing: (@Composabl
 @Composable
 private fun PermissionCard(p: HomeModel.Perms, a: HomeActions) {
     Column(Modifier.fillMaxWidth().card()) {
-        PermGroup(p.missingAll == 0, "모든 권한 허용됨", "7개 · 설정을 바꾸려면 펼치세요") { PermList(p, a) }
+        PermGroup(p.missingAll == 0, "모든 권한 허용됨", "${p.total}개 · 설정을 바꾸려면 펼치세요") { PermList(p, a) }
     }
 }
 
@@ -392,6 +393,8 @@ private fun PermList(p: HomeModel.Perms, a: HomeActions) {
         PermRow("inbox", "문자 읽기", "맥에서 받은 문자를 찾아볼 수 있어요.", p.smsRead) { a.askSmsRead() }
         Divider()
         PermRow("layers", "사진 보기", "맥에서 폰 사진을 둘러보고 원본을 받아요. 일부 사진만 골라 허용해도 돼요.", p.photos) { a.askPhotos() }
+        Divider()
+        PermRow("phone", "전화 걸기", "맥에서 누른 번호로 이 폰이 바로 전화를 걸어요. 끄면 다이얼러에 번호만 채워요.", p.call) { a.askCall() }
     }
 }
 

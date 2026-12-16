@@ -62,6 +62,9 @@ class FakePhoneBackend(private val journal: File? = null, private val parts: Fil
     override fun canOpenDirectly() = false
     override fun canSendSms() = false
     override fun canReadSms() = false
+    /** 시험에서 바꿔 «전화 걸기» 권한이 있을 때·없을 때를 본다 */
+    @Volatile var callPermission = false
+    override fun canCall() = callPermission
 
     override fun setClipboard(text: String): Boolean {
         clips += text
@@ -140,7 +143,10 @@ class FakePhoneBackend(private val journal: File? = null, private val parts: Fil
         event("call") { put("key", key); put("action", action.wire) }
         return null
     }
-    override fun dial(number: String) = false to "다이얼러를 열었어요"
+    override fun dial(number: String): Calls.DialResult {
+        val mode = Calls.dialMode(callPermission)
+        return Calls.DialResult(false, mode, if (mode == Calls.DialMode.CALL) "전화를 걸었어요" else "다이얼러를 열었어요")
+    }
 
     override fun battery(): BatteryState? = BatteryState(50, true, "usb", 30.0)
     override fun ringStatus() = false to 0

@@ -25,6 +25,8 @@ interface PhoneBackend {
     fun canOpenDirectly(): Boolean
     fun canSendSms(): Boolean
     fun canReadSms(): Boolean
+    /** «전화 걸기»(CALL_PHONE) 권한. 없으면 /call/dial 이 다이얼러로 폴백한다 */
+    fun canCall(): Boolean
 
     // ── 클립보드·열기 ─────────────────────────────────────────────────
     fun setClipboard(text: String): Boolean
@@ -54,8 +56,8 @@ interface PhoneBackend {
     fun currentCalls(): List<CallInfo>
     /** 받기·거절·끊기. 성공이면 null, 실패면 error 코드 */
     fun callAction(key: String, action: Calls.Action): String?
-    /** 다이얼러에 번호를 채워 연다. (열었는지, 메시지) */
-    fun dial(number: String): Pair<Boolean, String>
+    /** 맥에서 건 전화. 권한이 있으면 바로 걸고(mode=call), 없으면 다이얼러에 번호만 채운다(mode=dial) */
+    fun dial(number: String): Calls.DialResult
 
     // ── 배터리·벨·미디어·SMS·사진 ────────────────────────────────────
     fun battery(): BatteryState?

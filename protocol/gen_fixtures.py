@@ -520,10 +520,17 @@ add('phone.call-dial.bad',
 )
 
 add('phone.call-dial.post',
-    about='맥에서 전화 걸기(cli/phone-call <번호>). 폰은 다이얼러에 번호를 채워 연다(ACTION_DIAL, 전화 권한 없음). 통화 버튼은 폰에서 누른다. 백그라운드 실행이 막히면 탭하면 열리는 알림을 띄우고 opened=false',
+    about='맥에서 전화 걸기(cli/phone-call <번호>). 폰에 «전화 걸기»(CALL_PHONE) 권한이 있으면 바로 건다(ACTION_CALL, mode=call). 백그라운드 실행이 막히면 탭하면 걸리는 알림을 띄우고 opened=false',
     server='phone', client='mac-cli',
     request=req('POST', '/call/dial', {'X-ClipBridge-Token': TOKEN, 'Content-Type': JSON}, body={'json': {'number': '12345'}}),
-    response={'status': 200, 'json': {'ok': True, 'opened': '<bool>', 'note': '<string>'}},
+    response={'status': 200, 'json': {'ok': True, 'opened': '<bool>', 'mode': 'call', 'note': '<string>'}},
+)
+
+add('phone.call-dial.fallback',
+    about='«전화 걸기» 권한이 없으면 다이얼러에 번호만 채운다(ACTION_DIAL, mode=dial). 통화 버튼은 폰에서 누른다. 오류가 아니라 200 이다',
+    server='phone', client='mac-cli',
+    request=req('POST', '/call/dial', {'X-ClipBridge-Token': TOKEN, 'Content-Type': JSON}, body={'json': {'number': '12345'}}),
+    response={'status': 200, 'json': {'ok': True, 'opened': '<bool>', 'mode': 'dial', 'note': '<string>'}},
 )
 
 add('phone.call.get',
@@ -597,7 +604,7 @@ add('phone.health.anon',
 )
 
 add('phone.health.auth',
-    about='토큰이 맞으면 기기 이름·열린 주소·권한 3가지',
+    about='토큰이 맞으면 기기 이름·열린 주소·권한 4가지(canCall: «전화 걸기» 권한이 있어 /call/dial 이 바로 건다)',
     server='phone', client='mac-cli',
     request=req('GET', '/health', {'X-ClipBridge-Token': TOKEN}),
     response={'status': 200,
@@ -606,7 +613,8 @@ add('phone.health.auth',
                        'bound': '<string>',
                        'canOpenDirectly': '<bool>',
                        'canSendSms': '<bool>',
-                       'canReadSms': '<bool>'}},
+                       'canReadSms': '<bool>',
+                       'canCall': '<bool>'}},
 )
 
 add('phone.media.bad',

@@ -17,7 +17,8 @@ data class CallInfo(
  * 통화 알림을 읽고 맥에 보낼 상태를 정하는 규칙. Android 의존성이 없어서 JVM 테스트(CallsTest)로 검사한다.
  *
  * CallWatch 가 통화 알림(Notification.CallStyle, 또는 CATEGORY_CALL)을 읽어 여기 규칙대로 상태를 정한다.
- * 받기·거절·끊기는 알림 안의 PendingIntent 를 그대로 보낸다. 그래서 전화 관련 권한이 필요 없다.
+ * 받기·거절·끊기는 알림 안의 PendingIntent 를 그대로 보낸다. 그래서 이 세 동작에는 전화 관련 권한이 필요 없다.
+ * 맥에서 걸기는 CALL_PHONE(«전화 걸기» 권한)이 있으면 바로 걸고(ACTION_CALL), 없으면 다이얼러에 번호만 채운다(ACTION_DIAL).
  *
  * 다이얼러마다 버튼 이름이 다르다(삼성 «응답»·«거절»·«종료», 구글 «받기»·«거부»·«끊기», 영어 Answer 등).
  * CallStyle 알림은 이름을 볼 필요가 없지만, 예전 방식 알림은 버튼 이름으로 동작을 고른다.
@@ -33,6 +34,21 @@ object Calls {
             fun of(s: String?): Action? = values().firstOrNull { it.wire == s }
         }
     }
+
+    /** 맥에서 건 전화를 폰이 어떻게 처리했는지. call: 바로 걸었다(ACTION_CALL), dial: 다이얼러에 번호만 채웠다 */
+    enum class DialMode(val wire: String) {
+        CALL("call"), DIAL("dial");
+
+        companion object {
+            fun of(s: String?): DialMode? = values().firstOrNull { it.wire == s }
+        }
+    }
+
+    /** POST /call/dial 처리 결과. opened: 화면을 바로 띄웠는지(false 면 탭하면 열리는 알림), note: 사람이 읽을 한 줄 */
+    data class DialResult(val opened: Boolean, val mode: DialMode, val note: String)
+
+    /** 걸기 방식. «전화 걸기» 권한이 있으면 바로 걸고, 없으면 다이얼러로 폴백한다 */
+    fun dialMode(canCall: Boolean): DialMode = if (canCall) DialMode.CALL else DialMode.DIAL
 
     /** ringing: 수신 중(받기 전), active: 통화 중(거는 중 포함), ended: 알림이 사라짐 */
     enum class State(val wire: String) {

@@ -225,6 +225,7 @@ class ClipServerService : Service() {
         override fun canOpenDirectly() = OpenLink.canLaunchDirectly(ctx)
         override fun canSendSms() = SmsSender.canSend(ctx)
         override fun canReadSms() = SmsReader.canRead(ctx)
+        override fun canCall() = CallWatch.canCall(ctx)
 
         override fun setClipboard(text: String) = ClipReceiver.setClipboard(ctx, text)
         override fun setClipboardImage(png: ByteArray) = ClipImage.put(ctx, png)
