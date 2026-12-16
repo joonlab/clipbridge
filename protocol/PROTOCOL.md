@@ -103,6 +103,7 @@ QR 에는 맥 주소·포트·일회용 코드만 담습니다. 기기 토큰은
 | `POST /notify/reply` | `clipd`(맥 알림의 답장 칸) | JSON `{"key","text"}` | `{"ok":true}` | `phone.notify-reply.post` |
 | `POST /notify/action` | `clipd`(맥 알림의 버튼) | JSON `{"key","index"}`, index 는 `/notify` 로 받은 값 | `{"ok":true}` | `phone.notify-action.*` |
 | `POST /notify/dismiss` | `clipd`(맥 알림의 닫기) | JSON `{"key"}`. 폰에 이미 없으면 성공으로 봅니다 | `{"ok":true}` | `phone.notify-dismiss.post` |
+| `POST /notify/open` | `clipd`(맥 알림 본문을 누름) | JSON `{"key"}`. 폰이 그 알림의 `contentIntent` 를 보냅니다(폰에서 알림을 누른 것과 같음) | `{"ok":true,"locked":<폰이 잠겨 있나>,"direct":<다른 앱 위에 표시 허용>}` | `phone.notify-open.*` |
 | `POST /clip-image` | `clipd`(clipwatch 의 이미지 이벤트) | `Content-Type: image/png`, 본문 = PNG(10MB 까지) | `{"ok":true,"bytes":<바이트>}` | `phone.clip-image.post` |
 | `POST /fetch` | `cli/file2phone` | JSON `{"id","name","size","mime"}`. 10절 | 다 받은 뒤 `{"ok":true,"saved":"…","bytes":…,"resumed_from":<이어 받기 시작한 바이트>}` | `phone.fetch.*` |
 | `GET /battery` | `cli/phone-battery` | | `{"ok":true,"level","charging","plugged","temp_c"}`. 11절 | `phone.battery.get` |
@@ -119,7 +120,8 @@ QR 에는 맥 주소·포트·일회용 코드만 담습니다. 기기 토큰은
 | `POST /call/dial` | `cli/phone-call <번호>` | JSON `{"number"}` | `{"ok":true,"opened":<다이얼러를 바로 열었나>,"note":"…"}` | `phone.call-dial.*` |
 | `GET /sms?limit=&q=&with=` | `cli/phone-sms` | `limit` 1~500(기본 30), `q` 본문 검색, `with` 상대 번호 | `{"ok":true,"canRead":…,"messages":[{"address","body","date","incoming","read"}]}` | `phone.sms.get` |
 
-- 맥 알림 명령(아래 표)이 실패하면 `{"ok":false,"error":"…"}` 입니다. `gone` 404(폰에 그 알림이 없음), `no_listener` 503(알림 접근이 꺼져 있음), `no_reply`·`bad_index`·`empty` 422(답장 칸이 없음, 누를 수 없는 버튼, 빈 답장), `bad request` 400(본문 형식이 틀림), `failed` 500.
+- `/notify/open` 의 `ok:true` 는 폰이 `contentIntent` 를 보냈다는 뜻이고 화면이 열렸다는 보장은 아닙니다. `locked:true` 면 폰 잠금을 풀어야 보이거나 기기에 따라 열리지 않습니다. `direct:false` 면(**다른 앱 위에 표시** 미허용) Android 가 뒤에서 화면을 띄우는 것을 막을 수 있습니다. 두 경우 `clipd` 는 맥에 안내 알림을 한 줄 띄웁니다. 맥 알림이 시간이 지나 사라진 것(alerter `timeout`)은 폰에 보내지 않습니다.
+- 맥 알림 명령(아래 표)이 실패하면 `{"ok":false,"error":"…"}` 입니다. `gone` 404(폰에 그 알림이 없음), `no_listener` 503(알림 접근이 꺼져 있음), `no_reply`·`bad_index`·`empty`·`no_intent` 422(답장 칸이 없음, 누를 수 없는 버튼, 빈 답장, 눌러서 열 화면이 없는 알림), `bad request` 400(본문 형식이 틀림), `failed` 500.
 - `/media` 가 실패하면 `no_access` 503(알림 접근이 꺼져 있음), `no_session` 404(재생 앱이 없거나 지정한 앱의 세션이 없음), `unsupported` 422(그 앱이 다음·이전을 지원하지 않음), `bad request` 400(모르는 action, package 가 문자열이 아님). `/ring` 은 seconds 가 정수가 아니거나 action 을 모르면 400 `bad request` 입니다.
 - `/photos…` 가 실패하면 `bad request` 400(경로·앨범·커서·limit 형식), `no_access` 503(썸네일·원본을 부를 때 사진 권한이 없음. 목록은 200 과 `access:"none"`, 빈 배열), `gone` 404(없는 사진이거나 **선택한 사진만**에서 빠진 사진), `bad range` 416(Range 시작이 파일 크기 이상) 입니다.
 - `/call/action` 이 실패하면 `gone` 404(그 통화 알림이 이미 없음), `unsupported` 422(그 알림에 해당 동작이 없음), `no_listener` 503(알림 접근이 꺼져 있음), `bad request` 400 입니다. `/call/dial` 은 번호 규칙(12절)에 맞지 않으면 400 `bad number` 입니다.

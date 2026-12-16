@@ -371,6 +371,23 @@ class ProtocolFixtureTest {
             assertEquals(fx.getJSONObject("response").getInt("status"), PhoneApi.callStatus("bad number"))
             assertReply(fx, PhoneApi.error("bad number"))
         },
+        "phone.notify-open.post" to { fx ->
+            assertEquals(PhoneApi.NotifyCommand.Open(KEY), notifyCommand(fx))
+            assertNull(NotifyActions.planOpen(exists = true, hasContentIntent = true))
+            assertEquals(200, fx.getJSONObject("response").getInt("status"))
+            assertReply(fx, PhoneApi.notifyOpenReply(locked = false, direct = true))
+        },
+        "phone.notify-open.locked" to { fx ->
+            assertEquals(PhoneApi.NotifyCommand.Open(KEY), notifyCommand(fx))
+            assertEquals(200, fx.getJSONObject("response").getInt("status"))
+            assertReply(fx, PhoneApi.notifyOpenReply(locked = true, direct = true))
+        },
+        "phone.notify-open.no-intent" to { fx ->
+            assertEquals(PhoneApi.NotifyCommand.Open(KEY), notifyCommand(fx))
+            val why = NotifyActions.planOpen(exists = true, hasContentIntent = false)!!.code
+            assertNotifyReply(fx, why)
+            assertEquals("gone", NotifyActions.planOpen(exists = false, hasContentIntent = true)!!.code)
+        },
         "phone.notify-action.gone" to { fx ->
             assertEquals(PhoneApi.NotifyCommand.Action(KEY, 1), notifyCommand(fx))
             // NotifyActions 가 «알림 없음»을 돌려줄 때의 코드와 응답

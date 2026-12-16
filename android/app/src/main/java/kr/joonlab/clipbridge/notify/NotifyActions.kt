@@ -59,6 +59,7 @@ object NotifyActions {
         NO_REPLY("no_reply"),    // 답장 칸이 없는 알림
         BAD_INDEX("bad_index"),  // 그 위치에 누를 수 있는 버튼이 없다
         EMPTY("empty"),          // 빈 답장
+        NO_INTENT("no_intent"),  // 눌러서 열 화면(contentIntent)이 없는 알림
     }
 
     /** 답장 처리 결과: 보낼 action 위치와 RemoteInput 결과(resultKey → 글) */
@@ -82,6 +83,16 @@ object NotifyActions {
         if (idx < 0) return Outcome.Fail(Failure.NO_REPLY)
         val input = actions[idx].inputs.first { it.allowFreeForm }
         return Outcome.Ok(ReplyPlan(idx, mapOf(input.resultKey to body.take(MAX_REPLY_CHARS))))
+    }
+
+    /**
+     * 알림 본문 누르기(맥 알림 본문을 눌렀다). exists 는 폰에 그 알림이 아직 있는지,
+     * hasContentIntent 는 알림에 눌러서 열 화면이 있는지. 보낼 수 있으면 null.
+     */
+    fun planOpen(exists: Boolean, hasContentIntent: Boolean): Failure? = when {
+        !exists -> Failure.GONE
+        !hasContentIntent -> Failure.NO_INTENT
+        else -> null
     }
 
     /**

@@ -55,7 +55,7 @@
 | 폰 링크를 맥에서 열기 | 공유 시트 「맥에서 열기」 | 공유한 글에서 첫 http·https 주소를 골라 맥 기본 브라우저로 엽니다. 다른 스킴(file: 등)은 열지 않습니다 |
 | 맥 → 폰 링크 | `link2phone [url]` | 「다른 앱 위에 표시」를 허용하면 바로 열리고, 아니면 알림으로 옵니다 |
 | 폰 알림 → 맥 | 폰에서 알림 접근을 허용하면 맥 알림센터에 뜹니다. `phone-notify apps / deny / allow / only` 로 앱별로 거릅니다 | 알림 본문은 맥 로그에 남기지 않습니다 |
-| 맥에서 폰 알림에 답장 | [alerter](https://github.com/vjeantet/alerter) 가 있으면 맥 알림에 답장 칸이나 버튼(최대 3개)이 붙습니다. 답장을 보내거나 버튼을 누르면 폰 알림에 같은 일을 하고, 「닫기」를 누르면 폰 알림도 지웁니다. 폰에서 알림을 지우면 맥 알림도 사라집니다 | 답장 칸이 있는 알림은 답장 칸만 보입니다(alerter 가 둘을 같이 보여 주지 못합니다). 답장 글은 로그에 남기지 않습니다 |
+| 맥에서 폰 알림에 답장 | [alerter](https://github.com/vjeantet/alerter) 가 있으면 맥 알림에 답장 칸이나 버튼(최대 3개)이 붙습니다. 답장을 보내거나 버튼을 누르면 폰 알림에 같은 일을 하고, 「닫기」를 누르면 폰 알림도 지웁니다. 알림 본문을 누르면 폰에서 그 알림을 엽니다(폰이 잠겨 있으면 잠금을 풀어야 보이고, 맥에 그 안내가 뜹니다). 폰에서 알림을 지우면 맥 알림도 사라집니다 | 답장 칸이 있는 알림은 답장 칸만 보입니다(alerter 가 둘을 같이 보여 주지 못합니다). 답장 글은 로그에 남기지 않습니다 |
 | 폰 배터리 보기 | `phone-battery` · `phone-battery --short`. 메뉴바에 두려면 아래 "메뉴바에 폰 배터리(SwiftBar)" | 폰 앱이 퍼센트·충전 상태가 바뀔 때 맥에 알립니다. 폰과 연결되지 않으면 맥이 받은 마지막 값을 "N분 전 보고한 값"으로 보여 줍니다. 충전 중이 아닌데 15% 이하로 내려오면 맥 알림이 한 번 뜹니다 |
 | 폰 음악·영상 다루기 | `phone-media`(지금 재생 중인 것) · `phone-media toggle / play / pause / next / prev` · `--app <패키지>` | 폰에서 알림 접근을 허용해야 합니다(알림 미러링과 같은 권한). 재생 중인 앱이 대상이고, 앱을 지정할 수도 있습니다 |
 | 폰 찾기 | `phone-ring`(30초) · `phone-ring -s 60` · `phone-ring stop` · `phone-ring status` | 알람 볼륨을 최대로 올려 울리고 손전등을 깜빡입니다. 5~120초로 맞추고, 끄면 알람 볼륨을 원래 값으로 되돌립니다. 폰에서는 알림의 **끄기**나 볼륨 버튼으로 끕니다 |
@@ -278,7 +278,7 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 토큰은 "내 기기"라는 증명이라서, 토큰을 가진 쪽은 아래 일을 할 수 있습니다. 쓰지 않는 기능은 폰 권한을 주지 않으면 같이 막힙니다.
 
 - 맥 `clipd`: 맥 클립보드 읽기·쓰기(`/clip`), 파일·이미지 넣기, 맥 브라우저에서 주소 열기(`/open`), 맥 알림 띄우기(`/notify`, `/call`).
-- 폰 수신 서버: 폰 클립보드 쓰기, 파일 받게 하기(`/fetch`), 문자 읽기·보내기(`/sms`, `READ_SMS`·`SEND_SMS` 권한이 있을 때), 알림에 답장·버튼·닫기(`/notify/*`, 알림 접근이 있을 때), 미디어 조작·벨 울리기, 사진 목록·원본 읽기(**사진 보기** 권한이 있을 때), 전화 받기·거절·끊기(알림 접근이 있을 때). `phone-sms send` 는 매번 확인을 묻지만, 이 확인은 CLI 에만 있고 `/sms` 를 직접 부르면 묻지 않습니다.
+- 폰 수신 서버: 폰 클립보드 쓰기, 파일 받게 하기(`/fetch`), 문자 읽기·보내기(`/sms`, `READ_SMS`·`SEND_SMS` 권한이 있을 때), 알림에 답장·버튼·닫기·열기(`/notify/*`, 알림 접근이 있을 때), 미디어 조작·벨 울리기, 사진 목록·원본 읽기(**사진 보기** 권한이 있을 때), 전화 받기·거절·끊기(알림 접근이 있을 때). `phone-sms send` 는 매번 확인을 묻지만, 이 확인은 CLI 에만 있고 `/sms` 를 직접 부르면 묻지 않습니다.
 
 ### 알려진 한계
 
@@ -325,7 +325,7 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 - `test_clipd.py`: 쿼리 토큰 거부, 헤더 토큰 통과, Basic 인증, `/health` 응답 범위, 바인딩 주소 고르기(`pick_tailscale_ip`), 소스에 와일드카드 바인딩이 없는지, `cli/*` 가 URL 에 `token=` 을 싣지 않는지, 시험 모드가 루프백·가짜 백엔드에서만 켜지는지, 시험용 폰 포트(`CLIPBRIDGE_TEST_PHONE_PORT`)가 시험 모드·루프백 폰 주소에서만 받아지는지.
 - `test_pairing.py`: URI 인코딩/디코딩(폰 앱과 같은 예시 문자열, 토큰이 든 URI 거부), 코드 만료, 잘못된 코드 거부, 5회 잠금, `POST /pair` 응답으로 받은 토큰의 인증, `clipbridge-pair` 출력에 토큰이 없는지.
 - `test_cli_token_args.py`: `cli/*` 에 토큰을 헤더 문자열·주소에 끼워 넣는 줄이 없는지 읽어서 확인하고, `clip2phone`·`link2phone`·`phone-sms`·`phone-notify` 를 가짜 폰·가짜 `clipd` 에 대고 돌려 헤더는 도착하고 `curl` 명령 인자에는 토큰이 없는지 봅니다.
-- `test_macnotify.py`: alerter 인자 만들기, 결과(JSON·예전 텍스트) 읽기, 같은 알림 갈아끼우기, 폰에서 지울 때 폰으로 되보내지 않기, 앱별 3개·전체 20개 상한. 가짜 alerter 셸 스크립트로 돌립니다.
+- `test_macnotify.py`: alerter 인자 만들기, 결과(JSON·예전 텍스트) 읽기, 본문 누르기는 넘기고 시간 초과는 넘기지 않기, 같은 알림 갈아끼우기, 폰에서 지울 때 폰으로 되보내지 않기, 앱별 3개·전체 20개 상한. 가짜 alerter 셸 스크립트로 돌립니다.
 - `test_transfer.py`: 연결이 중간에 끊긴 업로드를 `HEAD` 위치에서 이어 보내기, 이미 받은 파일을 두 번 저장하지 않기, 앞 자리 다시 보내기·뒤로 건너뛰기(409)·해시 불일치, 내려받기 Range·416·원본이 바뀌면 410, 클립보드 이미지 상한·되쏘지 않기, `check_open_url` 경계값.
 - `test_phone_extras.py`: `phone-battery`·`phone-media`·`phone-ring` 셸 스크립트를 임시 HOME 에서 실제로 돌립니다. 가짜 폰이 표본 응답을 주고, 스크립트가 보낸 요청(경로·헤더·본문)을 표본과 맞춥니다. 폰과 연결되지 않을 때 시험용 `clipd` 의 마지막 보고로 넘어가는지, 토큰이 출력에 찍히지 않는지, 배터리 형식 검사와 "부족" 알림(내려올 때 한 번)도 봅니다.
 - `test_phone_photos_calls.py`: `phone-photos`·`phone-call` 을 가짜 폰에 대고 돌립니다. 원본을 받다 끊긴 `.part` 에서 Range 로 이어 받는지, 받은 이름을 정리하고 같은 이름이면 번호를 붙이는지, 형식이 틀린 번호·커서는 보내지 않는지 봅니다.
@@ -333,7 +333,7 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 폰 쪽(`android/app/src/test/`, JVM):
 
 - `SecurityDefaultsTest`: 소스와 매니페스트를 읽어 0.0.0.0 바인딩 폴백, URL 쿼리 토큰, 권한 보호도 이유도 없는 exported 컴포넌트, 토큰 없는 `/health` 의 상세 응답, `ClipReceiver` exported 가 다시 들어오면 실패합니다. 폰 수신 서버의 HTTP 처리(`core/PhoneHttpCore.kt`·`core/PhoneBackend.kt`)에 `android.*` import 가 생겨도 실패합니다.
-- `PhoneHttpCoreTest`: 폰 수신 서버의 HTTP 처리(`PhoneHttpCore`)를 127.0.0.1 임의 포트에 띄우고 가짜 `PhoneBackend` 로 돌립니다. 토큰 없는 `/health`, 틀린 토큰·빈 토큰 403, `/clip`, 길이 상한(413)·PNG 아님(415), 알림·통화 명령, `/fetch` 형식 오류(400)·페어링 전(409), 사진 원본 Range(206).
+- `PhoneHttpCoreTest`: 폰 수신 서버의 HTTP 처리(`PhoneHttpCore`)를 127.0.0.1 임의 포트에 띄우고 가짜 `PhoneBackend` 로 돌립니다. 토큰 없는 `/health`, 틀린 토큰·빈 토큰 403, `/clip`, 길이 상한(413)·PNG 아님(415), 알림·통화 명령, 알림 열기 응답의 `locked`·`no_intent`, `/fetch` 형식 오류(400)·페어링 전(409), 사진 원본 Range(206).
 - `PairUriTest`: 페어링 URI 인코딩/디코딩, 잘못된 주소·코드 거부, 토큰이 든 URI 거부, 빌드 설정에 토큰 주입이 다시 생기지 않는지.
 - `NotifyActionsTest`: 알림 버튼 고르기(최대 3개, 시스템 추천·답장 칸 제외)와 답장 글을 넣을 입력 칸 고르기.
 - `UrlPickTest`: 공유 글에서 http·https 주소 고르기, 다른 스킴 거절.

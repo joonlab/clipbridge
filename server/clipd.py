@@ -548,7 +548,8 @@ else:
 TERMINAL_NOTIFIER = None if FAKE_MAC else macnotify.find_tool("terminal-notifier", macnotify.TN_CANDIDATES)
 
 # 맥 알림에서 한 일 → 폰 수신 서버 경로
-ALERT_PATHS = {"reply": "/notify/reply", "action": "/notify/action", "dismiss": "/notify/dismiss"}
+ALERT_PATHS = {"reply": "/notify/reply", "action": "/notify/action", "dismiss": "/notify/dismiss",
+               "click": "/notify/open"}
 
 
 def alert_request(key, result):
@@ -558,8 +559,19 @@ def alert_request(key, result):
         return ALERT_PATHS[kind], {"key": key, "text": result["text"]}
     if kind == "action":
         return ALERT_PATHS[kind], {"key": key, "index": result["index"]}
-    if kind == "dismiss":
+    if kind in ("dismiss", "click"):
         return ALERT_PATHS[kind], {"key": key}
+    return None
+
+
+def open_hint(reply):
+    """POST /notify/open 성공 응답을 보고, 폰 화면이 안 보일 수 있으면 맥에 띄울 안내 한 줄. 없으면 None."""
+    if not isinstance(reply, dict):
+        return None
+    if reply.get("locked") is True:
+        return "폰 잠금을 풀어야 그 알림 화면이 보입니다"
+    if reply.get("direct") is False:
+        return "폰에서 ClipBridge 의 «다른 앱 위에 표시»를 허용해야 화면이 바로 열립니다"
     return None
 
 
@@ -579,6 +591,12 @@ def send_alert_result(key, result):
     err = None if ok else ((reply or {}).get("error") or f"HTTP {status}")
     # 답장 글은 로그에 남기지 않는다
     log(f"🔔 맥 → 폰 알림 {result['kind']} {'ok' if ok else err}")
+    if result["kind"] == "click":
+        hint = open_hint(reply) if ok else (
+            "폰에 그 알림이 이미 없습니다" if err == "gone" else
+            "눌러서 열 화면이 없는 알림입니다" if err == "no_intent" else None)
+        if hint:
+            notify("폰 알림 열기", hint)
     return ok, err
 
 

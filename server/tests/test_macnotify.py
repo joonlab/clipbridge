@@ -144,8 +144,15 @@ class AlertCenterTest(unittest.TestCase):
         self.assertEqual(self.results, [("k1", {"kind": "reply", "text": "합성 답장"})])
         self.assertTrue(self.wait_until(lambda: c.count() == 0))
 
-    def test_click_and_timeout_are_not_sent(self):
+    def test_click_goes_to_callback(self):
+        """본문을 누르면 폰에서 그 알림을 열도록 결과를 넘긴다(clipd 가 POST /notify/open 으로 보낸다)."""
         c = self.center(json.dumps({"activationType": "contentsClicked"}))
+        c.show("k1", "p", "앱", "", "본문")
+        self.assertTrue(self.done.wait(5))
+        self.assertEqual(self.results, [("k1", {"kind": "click"})])
+
+    def test_timeout_is_not_sent(self):
+        c = self.center(json.dumps({"activationType": "timeout"}))
         c.show("k1", "p", "앱", "", "본문")
         self.assertTrue(self.wait_until(lambda: c.count() == 0))
         time.sleep(0.1)

@@ -427,6 +427,16 @@ class MacFixtureTest(unittest.TestCase):
                         self.assertEqual(hdr.get(k.lower()), v, f"헤더 {k}")
                     ok = fx["response"]["status"] == 200
                     self.assertEqual(got, [(ok, None if ok else fx["response"]["json"]["error"])])
+                    if req["path"] == "/notify/open":
+                        # 화면이 안 보일 수 있으면(잠김·열 화면 없음) 맥에 한 줄 안내를 띄운다
+                        with open(c.FAKE_NOTIFY, encoding="utf-8") as f:
+                            shown = [json.loads(x) for x in f.read().splitlines()]
+                        hints = [x["body"] for x in shown if x["title"] == "폰 알림 열기"]
+                        want = {"phone.notify-open.post": [], "phone.notify-open.locked": ["잠금을 풀어야"],
+                                "phone.notify-open.no-intent": ["열 화면이 없는"]}[fid]
+                        self.assertEqual(len(hints), len(want), hints)
+                        for h, w in zip(hints, want):
+                            self.assertIn(w, h)
                 finally:
                     c.ALERTS = None
                     phone.close()

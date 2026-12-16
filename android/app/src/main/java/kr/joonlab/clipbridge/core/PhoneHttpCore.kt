@@ -39,7 +39,7 @@ class PhoneHttpCore(
         /** 본문을 MAX_BYTES 안에서 통째로 읽는 POST 경로 */
         private val SMALL_POSTS = setOf(
             "/clip", "/open", "/fetch", "/notify/reply", "/notify/action", "/notify/dismiss",
-            "/media", "/ring", "/call/action", "/call/dial", "/sms")
+            "/notify/open", "/media", "/ring", "/call/action", "/call/dial", "/sms")
     }
 
     /** 연결 하나를 새 스레드에서 처리한다(서버의 accept 루프가 부른다) */
@@ -186,13 +186,16 @@ class PhoneHttpCore(
                 reply(out, status, json)
             }
 
-            // 맥 알림에서 한 답장·버튼·닫기(clipd 가 alerter 결과를 읽고 보낸다)
-            "/notify/reply", "/notify/action", "/notify/dismiss" -> {
+            // 맥 알림에서 한 답장·버튼·닫기·본문 누르기(clipd 가 alerter 결과를 읽고 보낸다)
+            "/notify/reply", "/notify/action", "/notify/dismiss", "/notify/open" -> {
                 val cmd = PhoneApi.parseNotifyCommand(path, body)
                 val failure = if (cmd == null) "bad request" else backend.notifyCommand(cmd)
                 // 답장 글은 기록하지 않는다
                 if (failure == null) backend.info("맥 알림 명령 ${path.substringAfterLast('/')}")
-                reply(out, PhoneApi.notifyCommandStatus(failure), PhoneApi.notifyCommandReply(failure))
+                val json = if (failure == null && cmd is PhoneApi.NotifyCommand.Open)
+                    PhoneApi.notifyOpenReply(backend.phoneLocked(), backend.canOpenDirectly())
+                else PhoneApi.notifyCommandReply(failure)
+                reply(out, PhoneApi.notifyCommandStatus(failure), json)
             }
 
             // 재생·일시정지·다음·이전(cli/phone-media). 알림 접근이 있어야 된다

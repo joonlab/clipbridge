@@ -8,6 +8,7 @@ alerter(https://github.com/vjeantet/alerter)는 알림 하나마다 프로세스
 - 같은 알림(key)이 다시 오면 앞의 것을 갈아끼운다. 앱(pkg)마다 떠 있는 알림은 PER_APP 개,
   모두 합쳐 MAX_LIVE 개까지 두고 오래된 것부터 맥에서만 치운다(폰 알림은 그대로 둔다).
 - 폰에서 알림이 지워지면(remove) 맥 알림도 치운다. 이때와 갈아끼울 때는 결과를 폰에 보내지 않는다.
+- 알림 본문을 누르면(click) 폰에서 그 알림을 연다(clipd 가 폰 POST /notify/open 으로 보낸다).
 
 이 파일의 함수 중 build_args·parse_result·group_for 는 순수 함수라 server/tests/test_macnotify.py 가 바로 검사한다.
 표준 라이브러리만 쓴다.
@@ -155,7 +156,8 @@ class _Live:
 class AlertCenter:
     """떠 있는 alerter 프로세스를 key 별로 관리한다.
 
-    on_result(key, result) 는 사용자가 맥에서 무언가 했을 때 불린다(reply·action·dismiss).
+    on_result(key, result) 는 사용자가 맥에서 무언가 했을 때 불린다(reply·action·dismiss·click).
+    시간이 지나 사라진 것(timeout)은 부르지 않는다.
     log 는 한 줄 기록 함수. 알림 내용과 답장 글은 기록하지 않는다.
     """
 
@@ -239,7 +241,7 @@ class AlertCenter:
         if item.quiet:
             return
         res = parse_result(out, actions, reply)
-        if res and res["kind"] in ("reply", "action", "dismiss"):
+        if res and res["kind"] in ("reply", "action", "dismiss", "click"):
             try:
                 self.on_result(item.key, res)
             except Exception as e:   # noqa: BLE001

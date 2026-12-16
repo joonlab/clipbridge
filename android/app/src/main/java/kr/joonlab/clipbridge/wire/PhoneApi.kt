@@ -55,14 +55,18 @@ object PhoneApi {
         data class Reply(override val key: String, val text: String) : NotifyCommand()
         data class Action(override val key: String, val index: Int) : NotifyCommand()
         data class Dismiss(override val key: String) : NotifyCommand()
+        /** 맥 알림 본문을 눌렀다. 폰 알림을 누른 것처럼 contentIntent 를 보낸다 */
+        data class Open(override val key: String) : NotifyCommand()
     }
 
     const val NOTIFY_REPLY = "/notify/reply"
     const val NOTIFY_ACTION = "/notify/action"
     const val NOTIFY_DISMISS = "/notify/dismiss"
+    const val NOTIFY_OPEN = "/notify/open"
 
     /**
-     * POST /notify/reply {"key","text"}, /notify/action {"key","index"}, /notify/dismiss {"key"} 을 읽는다.
+     * POST /notify/reply {"key","text"}, /notify/action {"key","index"}, /notify/dismiss {"key"},
+     * /notify/open {"key"} 을 읽는다.
      * 형식이 틀리면 null(400 bad request).
      */
     fun parseNotifyCommand(path: String, body: String): NotifyCommand? {
@@ -73,25 +77,34 @@ object PhoneApi {
             NOTIFY_REPLY -> if (j.opt("text") is String) NotifyCommand.Reply(key, j.getString("text")) else null
             NOTIFY_ACTION -> (j.opt("index") as? Int)?.let { NotifyCommand.Action(key, it) }
             NOTIFY_DISMISS -> NotifyCommand.Dismiss(key)
+            NOTIFY_OPEN -> NotifyCommand.Open(key)
             else -> null
         }
     }
 
     /**
      * 알림 명령 응답의 HTTP 상태. error 가 null 이면 200.
-     * gone 404 · no_listener 503 · no_reply/bad_index/empty 422 · bad request 400 · 그 밖 500
+     * gone 404 · no_listener 503 · no_reply/bad_index/empty/no_intent 422 · bad request 400 · 그 밖 500
      */
     fun notifyCommandStatus(failure: String?): Int = when (failure) {
         null -> 200
         "gone" -> 404
         "no_listener" -> 503
-        "no_reply", "bad_index", "empty" -> 422
+        "no_reply", "bad_index", "empty", "no_intent" -> 422
         "bad request" -> 400
         else -> 500
     }
 
     fun notifyCommandReply(failure: String?): String =
         if (failure == null) JSONObject().put("ok", true).toString() else error(failure)
+
+    /**
+     * /notify/open 이 성공했을 때의 응답. contentIntent 를 보냈다는 뜻이지 화면이 열렸다는 뜻은 아니다.
+     * locked: 폰이 잠겨 있다(잠금을 풀어야 보이거나, 기기에 따라 열리지 않는다).
+     * direct: «다른 앱 위에 표시»가 허용돼 있다. false 면 Android 가 뒤에서 화면 띄우기를 막을 수 있다.
+     */
+    fun notifyOpenReply(locked: Boolean, direct: Boolean): String =
+        JSONObject().put("ok", true).put("locked", locked).put("direct", direct).toString()
 
     /** POST /media {"action","package"?} — package 를 빼면 재생 중인 앱 */
     data class MediaCommand(val action: Media.Action, val pkg: String?)

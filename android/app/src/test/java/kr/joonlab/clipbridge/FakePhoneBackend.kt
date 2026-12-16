@@ -119,10 +119,18 @@ class FakePhoneBackend(private val journal: File? = null, private val parts: Fil
                 is PhoneApi.NotifyCommand.Reply -> put("do", "reply").put("text", cmd.text)
                 is PhoneApi.NotifyCommand.Action -> put("do", "action").put("index", cmd.index)
                 is PhoneApi.NotifyCommand.Dismiss -> put("do", "dismiss")
+                is PhoneApi.NotifyCommand.Open -> put("do", "open")
             }
         }
+        if (cmd is PhoneApi.NotifyCommand.Open && cmd.key in noIntentKeys) return "no_intent"
         return null
     }
+
+    /** /notify/open 응답의 locked 값 */
+    @Volatile var locked = false
+    /** 열 화면(contentIntent)이 없는 알림 key */
+    val noIntentKeys: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
+    override fun phoneLocked() = locked
 
     override fun callListener() = true
     override fun currentCalls(): List<CallInfo> = emptyList()

@@ -48,6 +48,8 @@ interface PhoneBackend {
     // ── 알림·통화 ─────────────────────────────────────────────────────
     /** 맥 알림에서 한 답장·버튼·닫기. 성공이면 null, 실패면 error 코드 */
     fun notifyCommand(cmd: PhoneApi.NotifyCommand): String?
+    /** 폰이 잠겨 있는지(/notify/open 응답의 locked) */
+    fun phoneLocked(): Boolean
     fun callListener(): Boolean
     fun currentCalls(): List<CallInfo>
     /** 받기·거절·끊기. 성공이면 null, 실패면 error 코드 */

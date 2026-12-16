@@ -1,0 +1,31 @@
+{
+  "id": "phone.notify-open.no-intent",
+  "about": "눌러서 열 화면(contentIntent)이 없는 알림. 422 와 error=no_intent. 알림이 이미 없으면 404 gone",
+  "server": "phone",
+  "client": "clipd",
+  "setup": {
+    "alerter_output": {
+      "activationType": "contentsClicked"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "path": "/notify/open",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "key": "0|com.example.chat|7|null|10001"
+      }
+    }
+  },
+  "response": {
+    "status": 422,
+    "json": {
+      "ok": false,
+      "error": "no_intent"
+    }
+  }
+}

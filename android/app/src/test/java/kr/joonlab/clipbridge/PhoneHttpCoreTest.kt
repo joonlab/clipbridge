@@ -109,6 +109,23 @@ class PhoneHttpCoreTest {
             PhoneApi.NotifyCommand.Dismiss("k3")), backend.notifyCommands)
     }
 
+    @Test fun notifyOpenReportsLockAndFailures() {
+        val ok = post(PhoneApi.NOTIFY_OPEN, """{"key":"k1"}""")
+        assertEquals(ok.body, 200, ok.status)
+        assertEquals(JSONObject(PhoneApi.notifyOpenReply(locked = false, direct = false)).toString(),
+            JSONObject(ok.body).toString())
+        backend.locked = true
+        val locked = JSONObject(post(PhoneApi.NOTIFY_OPEN, """{"key":"k1"}""").body)
+        assertTrue("잠겨 있으면 응답에 locked=true", locked.getBoolean("locked"))
+        backend.noIntentKeys += "k2"
+        val none = post(PhoneApi.NOTIFY_OPEN, """{"key":"k2"}""")
+        assertEquals(422, none.status)
+        assertEquals("no_intent", JSONObject(none.body).getString("error"))
+        assertEquals(400, post(PhoneApi.NOTIFY_OPEN, """{}""").status)
+        assertEquals(listOf(PhoneApi.NotifyCommand.Open("k1"), PhoneApi.NotifyCommand.Open("k1"),
+            PhoneApi.NotifyCommand.Open("k2")), backend.notifyCommands)
+    }
+
     @Test fun callActionsReachBackend() {
         backend.liveCalls += "call-1"
         assertEquals(200, post("/call/action", """{"key":"call-1","action":"answer"}""").status)

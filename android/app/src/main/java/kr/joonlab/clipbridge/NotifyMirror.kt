@@ -26,7 +26,7 @@ import kotlin.concurrent.thread
  * 흐름
  * - 알림이 오면 버튼(최대 3개)과 답장 칸 유무를 같이 보낸다(POST /notify). 고르는 규칙은 NotifyActions.
  * - 맥으로 보낸 알림이 폰에서 지워지면 맥에 알린다(POST /notify-removed).
- * - 맥에서 온 명령(폰 수신 서버 /notify/reply·action·dismiss)은 execute 가 처리한다.
+ * - 맥에서 온 명령(폰 수신 서버 /notify/reply·action·dismiss·open)은 execute 가 처리한다.
  *   답장은 RemoteInput.addResultsToIntent 로 글을 붙여 action 의 PendingIntent 를 보낸다(Unison 구조 참고, NOTICE).
  */
 class NotifyMirror : NotificationListenerService() {
@@ -179,6 +179,7 @@ class NotifyMirror : NotificationListenerService() {
             if (sbn != null) try { cancelNotification(cmd.key) } catch (_: Exception) { return "failed" }
             return null
         }
+        if (cmd is PhoneApi.NotifyCommand.Open) return open(cmd.key, sbn)
         val actions = sbn?.notification?.actions
         val infos = if (sbn == null) null else infos(actions)
         return try {
@@ -203,13 +204,44 @@ class NotifyMirror : NotificationListenerService() {
                         null
                     }
                 }
-                is PhoneApi.NotifyCommand.Dismiss -> null
+                is PhoneApi.NotifyCommand.Dismiss, is PhoneApi.NotifyCommand.Open -> null
             }
         } catch (e: PendingIntent.CanceledException) {
             "gone"
         } catch (e: RuntimeException) {
             // 예상 못 한 오류로 앱 프로세스가 죽지 않게 한다
             Log.w(TAG, "알림 명령 실패: ${e.javaClass.simpleName}")
+            "failed"
+        }
+    }
+
+    /**
+     * 맥 알림 본문을 눌렀다. 폰 알림을 누른 것처럼 contentIntent 를 보낸다.
+     * Android 는 뒤에 있는 앱이 화면을 띄우는 것을 막는다. «다른 앱 위에 표시»가 허용돼 있으면
+     * 그 권한으로 띄우도록 ActivityOptions 로 허락한다(Android 14 부터 보내는 쪽이 밝혀야 한다).
+     * 폰이 잠겨 있으면 잠금을 풀어야 보이거나 열리지 않을 수 있다. 응답의 locked 로 맥에 알린다(PhoneHttpCore).
+     * 알림이 «누르면 지워짐»(FLAG_AUTO_CANCEL)이면 폰에서 누를 때처럼 지운다.
+     */
+    private fun open(key: String, sbn: StatusBarNotification?): String? {
+        val n = sbn?.notification
+        val pi = n?.contentIntent
+        NotifyActions.planOpen(sbn != null, pi != null)?.let { return it.code }
+        return try {
+            val opts = if (android.os.Build.VERSION.SDK_INT >= 34)
+                android.app.ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    .toBundle()
+            else null
+            pi!!.send(this, 0, null, null, null, null, opts)
+            if (n.flags and Notification.FLAG_AUTO_CANCEL != 0) {
+                try { cancelNotification(key) } catch (_: Exception) {}
+            }
+            null
+        } catch (e: PendingIntent.CanceledException) {
+            "gone"
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "알림 열기 실패: ${e.javaClass.simpleName}")
             "failed"
         }
     }

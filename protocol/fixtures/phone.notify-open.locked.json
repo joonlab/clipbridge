@@ -1,0 +1,32 @@
+{
+  "id": "phone.notify-open.locked",
+  "about": "맥 알림 본문을 눌렀는데 폰이 잠겨 있다. contentIntent 는 보냈지만 잠금을 풀어야 보이거나 기기에 따라 열리지 않는다. clipd 는 맥에 «잠금을 풀어야 보입니다»를 띄운다",
+  "server": "phone",
+  "client": "clipd",
+  "setup": {
+    "alerter_output": {
+      "activationType": "contentsClicked"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "path": "/notify/open",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "key": "0|com.example.chat|7|null|10001"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "locked": true,
+      "direct": true
+    }
+  }
+}

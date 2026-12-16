@@ -726,6 +726,30 @@ add('phone.notify-dismiss.post',
     response={'status': 200, 'json': {'ok': True}},
 )
 
+add('phone.notify-open.locked',
+    about='맥 알림 본문을 눌렀는데 폰이 잠겨 있다. contentIntent 는 보냈지만 잠금을 풀어야 보이거나 기기에 따라 열리지 않는다. clipd 는 맥에 «잠금을 풀어야 보입니다»를 띄운다',
+    server='phone', client='clipd',
+    setup={'alerter_output': {'activationType': 'contentsClicked'}},
+    request=req('POST', '/notify/open', {'X-ClipBridge-Token': TOKEN, 'Content-Type': JSON_UTF8}, body={'json': {'key': '0|com.example.chat|7|null|10001'}}),
+    response={'status': 200, 'json': {'ok': True, 'locked': True, 'direct': True}},
+)
+
+add('phone.notify-open.no-intent',
+    about='눌러서 열 화면(contentIntent)이 없는 알림. 422 와 error=no_intent. 알림이 이미 없으면 404 gone',
+    server='phone', client='clipd',
+    setup={'alerter_output': {'activationType': 'contentsClicked'}},
+    request=req('POST', '/notify/open', {'X-ClipBridge-Token': TOKEN, 'Content-Type': JSON_UTF8}, body={'json': {'key': '0|com.example.chat|7|null|10001'}}),
+    response={'status': 422, 'json': {'ok': False, 'error': 'no_intent'}},
+)
+
+add('phone.notify-open.post',
+    about='맥 알림 본문을 눌렀다. 폰은 그 알림의 contentIntent 를 보낸다(폰에서 알림을 누른 것과 같다). ok 는 보냈다는 뜻이고 화면이 열렸다는 보장은 아니다. locked: 폰 잠김, direct: «다른 앱 위에 표시» 허용(false 면 Android 가 막을 수 있다)',
+    server='phone', client='clipd',
+    setup={'alerter_output': {'activationType': 'contentsClicked'}},
+    request=req('POST', '/notify/open', {'X-ClipBridge-Token': TOKEN, 'Content-Type': JSON_UTF8}, body={'json': {'key': '0|com.example.chat|7|null|10001'}}),
+    response={'status': 200, 'json': {'ok': True, 'locked': False, 'direct': True}},
+)
+
 add('phone.notify-reply.post',
     about='맥 알림의 답장 칸에 쓴 글을 폰 알림의 답장(RemoteInput)으로 보낸다. clipd 가 alerter 결과를 읽고 보낸다',
     server='phone', client='clipd',

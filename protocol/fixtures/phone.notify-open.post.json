@@ -1,0 +1,32 @@
+{
+  "id": "phone.notify-open.post",
+  "about": "맥 알림 본문을 눌렀다. 폰은 그 알림의 contentIntent 를 보낸다(폰에서 알림을 누른 것과 같다). ok 는 보냈다는 뜻이고 화면이 열렸다는 보장은 아니다. locked: 폰 잠김, direct: «다른 앱 위에 표시» 허용(false 면 Android 가 막을 수 있다)",
+  "server": "phone",
+  "client": "clipd",
+  "setup": {
+    "alerter_output": {
+      "activationType": "contentsClicked"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "path": "/notify/open",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}",
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "key": "0|com.example.chat|7|null|10001"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "locked": false,
+      "direct": true
+    }
+  }
+}

@@ -1,5 +1,6 @@
 package kr.joonlab.clipbridge
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -233,6 +234,8 @@ class ClipServerService : Service() {
         override fun macBase() = Config.MAC_BASE
 
         override fun notifyCommand(cmd: PhoneApi.NotifyCommand) = NotifyMirror.execute(cmd)
+        override fun phoneLocked() =
+            try { ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true } catch (_: Exception) { false }
         override fun callListener() = CallWatch.hasListener()
         override fun currentCalls() = CallWatch.current()
         override fun callAction(key: String, action: Calls.Action) = CallWatch.fire(key, action)
