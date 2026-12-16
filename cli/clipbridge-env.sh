@@ -39,6 +39,12 @@ if [ -n "$_cb_srv" ] && [ -f "$_cb_srv/pairing.py" ]; then
 fi
 unset _cb_srv
 
+# 토큰 헤더는 명령 인자로 싣지 않는다. curl -H @<(cb_phone_tok) 처럼 파일 디스크립터로 넘긴다.
+# -H "X-ClipBridge-Token: $TOKEN" 으로 쓰면 curl 이 도는 동안 ps 로 토큰이 보인다.
+# printf 는 bash 내장 명령이라 새 프로세스를 만들지 않는다(server/tests/test_cli_token_args.py 가 검사).
+cb_phone_tok() { printf 'X-ClipBridge-Token: %s\n' "$PHONE_TOKEN"; }
+cb_mac_tok()   { printf 'X-ClipBridge-Token: %s\n' "$TOKEN"; }
+
 # 설정이 빠졌을 때 조용히 엉뚱한 곳으로 보내지 않게, 쓰기 전에 확인한다.
 cb_need() {
   local miss=()

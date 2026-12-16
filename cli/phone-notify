@@ -12,12 +12,12 @@ set -uo pipefail
 CB_DIR="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
 . "$CB_DIR/clipbridge-env.sh"      # MAC · PHONE · TOKEN (~/.config/clipbridge/clipbridge.env)
 die() { printf '%s\n' "$1" >&2; exit 1; }
-api() { curl -s -m 5 -H "X-ClipBridge-Token: $TOKEN" "$@"; }
+api() { curl -s -m 5 -H @<(cb_mac_tok) "$@"; }
 case "${1-status}" in setup|-h|--help) ;; *) cb_need mac token ;; esac
 
 case "${1-status}" in
   status)
-    f=$(api "http://$MAC:8787/notify-filter") || die "clipd 에 못 닿는다"
+    f=$(api "http://$MAC:$MAC_PORT/notify-filter") || die "clipd 에 못 닿는다"
     python3 - "$f" <<'PY'
 import json, sys
 c = json.loads(sys.argv[1])["filter"]
@@ -28,7 +28,7 @@ PY
     ;;
 
   apps)
-    s=$(api "http://$MAC:8787/notify-stats") || die "clipd 에 못 닿는다"
+    s=$(api "http://$MAC:$MAC_PORT/notify-stats") || die "clipd 에 못 닿는다"
     python3 - "$s" <<'PY'
 import json, sys
 st = json.loads(sys.argv[1])["stats"]
@@ -44,19 +44,19 @@ PY
 
   deny|allow)
     [ $# -ge 2 ] || die "패키지명을 줄 것 — phone-notify $1 com.kakao.talk"
-    api -X POST "http://$MAC:8787/notify-filter" \
+    api -X POST "http://$MAC:$MAC_PORT/notify-filter" \
       -d "{\"action\":\"$1\",\"pkg\":\"$2\"}" >/dev/null || die "clipd 에 못 닿는다"
     echo "$1: $2"
     ;;
 
   on|off)
-    api -X POST "http://$MAC:8787/notify-filter" -d "{\"action\":\"$1\"}" >/dev/null \
+    api -X POST "http://$MAC:$MAC_PORT/notify-filter" -d "{\"action\":\"$1\"}" >/dev/null \
       || die "clipd 에 못 닿는다"
     echo "알림 미러링 $([ "$1" = on ] && echo 켬 || echo 끔)"
     ;;
 
   only)
-    api -X POST "http://$MAC:8787/notify-filter" -d '{"action":"mode","mode":"allow"}' >/dev/null
+    api -X POST "http://$MAC:$MAC_PORT/notify-filter" -d '{"action":"mode","mode":"allow"}' >/dev/null
     echo "«허용한 앱만» 모드. 이제 phone-notify allow <패키지> 로 하나씩 열 것"
     ;;
 

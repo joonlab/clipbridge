@@ -261,6 +261,7 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 | 공용 Wi-Fi 같은 망의 다른 기기가 포트를 보는 것 | `clipd` 와 폰 수신 서버는 100.64.0.0/10 IPv4 주소 하나에만 바인딩합니다. 그런 주소가 없으면 열지 않습니다. 0.0.0.0 폴백은 없습니다 | `SecurityDefaultsTest`, `test_clipd.py` |
 | 토큰 없는 요청 | 모든 엔드포인트가 `X-ClipBridge-Token` 헤더를 요구합니다. 예외는 `GET /health`(`{"ok":true}` 만 돌려줌)와 맥 `POST /pair`(일회용 코드로 확정, 본문 4KB 상한)입니다. 비교는 `hmac.compare_digest`·`MessageDigest.isEqual` 입니다 | `test_clipd.py`, `test_pairing.py`, `SecurityDefaultsTest` |
 | URL 에 실린 토큰 | `?token=` 이 붙은 요청은 이유를 담은 403 으로 거절합니다. 브라우저 기록과 로그에 토큰이 남기 때문입니다. 브라우저로 여는 APK 받기 페이지만 Basic 인증 창으로 토큰을 받습니다 | `test_clipd.py` |
+| 명령 인자에 실린 토큰 | 맥 CLI 는 토큰을 `curl` 인자에 싣지 않습니다. 셸 스크립트는 `curl -H @<(cb_phone_tok)` 처럼 파일 디스크립터로 헤더를 넘기고(`cli/clipbridge-env.sh`), 파이썬 도우미는 프로세스 안에서 헤더를 만듭니다. 그래서 실행 중에 `ps` 로 토큰이 보이지 않습니다 | `test_cli_token_args.py` |
 | 페어링 코드 맞히기 | 코드는 8자리(32자 알파벳), 120초 유효, 한 번만 쓰고, 5번 틀리면 대기 기록을 지웁니다. 맥에는 코드의 SHA-256 만 남깁니다. QR 에는 토큰을 넣지 않고, 토큰은 코드가 맞았을 때 `POST /pair` 응답으로만 건넵니다 | `test_pairing.py`, `PairUriTest` |
 | 엉뚱한 주소로 페어링 | 폰 앱은 100.64.0.0/10 주소와 MagicDNS 이름만 페어링 주소로 받습니다(`PairUri.validHost`) | `PairUriTest` |
 | APK 에 비밀값이 들어가는 것 | 빌드는 주소도 토큰도 읽지 않습니다. 폰은 토큰을 Android Keystore(AES-256-GCM)로 암호화해 저장하고, `allowBackup=false` 입니다 | `PairUriTest`, `SecurityDefaultsTest` |
@@ -285,7 +286,6 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 - **주소에 바인딩하지, 인터페이스에 바인딩하지는 않습니다.** macOS 와 Android 는 다른 인터페이스로 들어온 패킷이라도 목적지가 자기 주소면 받을 수 있습니다. 같은 LAN 의 기기가 100.x 주소로 가는 경로를 직접 잡아 보내면 포트에 닿을 수 있는지는 확인하지 않았습니다. 이 경우에도 토큰이 필요합니다.
 - **Tailscale 밖에 열리는 포트가 둘 있습니다.** `lib-device.sh` 는 핫스팟 대비로 폰의 adb tcpip 5555 를 열어 둡니다. 이 포트는 모든 인터페이스에서 열리고, 막는 것은 adb 의 RSA 키 승인뿐입니다. 쓰지 않으면 폰을 재부팅하거나 `adb usb` 로 닫습니다. `screen2` 의 Deskreen CE 는 3131 포트를 맥의 LAN 주소에도 열고 ClipBridge 토큰을 쓰지 않습니다. 다 쓰면 `screen2 stop` 으로 끕니다.
 - **맥의 토큰은 평문 파일입니다.** `clipbridge.env` 와 `devices.json` 은 권한 600 이지만 암호화하지 않습니다. 맥에서 같은 사용자로 도는 프로그램은 읽을 수 있습니다. `clipd` 는 설정 파일을 그룹·다른 사용자가 읽을 수 있거나 토큰이 32자보다 짧으면 경고합니다(시작은 막지 않음).
-- **일부 CLI 는 토큰을 `curl` 인자에 싣습니다.** `file2phone`·`phone-battery`·`phone-media`·`phone-ring`·`phone-photos`·`phone-call` 은 `-H @<(…)` 나 파이썬 안에서 헤더를 만들어 명령 인자에 토큰이 보이지 않습니다. `clip2phone`·`link2phone`·`phone-sms`·`phone-notify`·`clipbridge-deploy` 는 아직 `-H "X-ClipBridge-Token: …"` 이라 실행되는 동안 `ps` 로 보입니다.
 - **페어링 QR 을 본 사람.** 120초 안에 맥 화면의 QR 을 찍은 사람은 먼저 확정할 수 있습니다. 확정 뒤에는 `clipbridge-pair list` 로 기기 목록을 보고, 모르는 기기는 `clipbridge-pair remove <id>` 로 지웁니다. 지운 기기의 토큰은 바로 막힙니다.
 - **토큰 시도 횟수 제한은 페어링 코드에만 있습니다.** 일반 토큰은 틀려도 403 만 돌려주고 막지 않습니다. 토큰 길이(43·48자 무작위)에 기댑니다.
 - **`ShareActivity` 는 공유 시트 때문에 열려 있습니다.** 같은 폰의 다른 앱이 내부 동작(`SEND_CLIPBOARD`)으로 이 화면을 띄워 폰 클립보드를 내 맥으로 보내게 할 수 있습니다. 보내는 곳이 페어링한 내 맥뿐이라 그대로 두었습니다.
@@ -321,7 +321,8 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 맥 쪽(`server/tests/`):
 
 - `test_clipd.py`: 쿼리 토큰 거부, 헤더 토큰 통과, Basic 인증, `/health` 응답 범위, 바인딩 주소 고르기(`pick_tailscale_ip`), 소스에 와일드카드 바인딩이 없는지, `cli/*` 가 URL 에 `token=` 을 싣지 않는지, 시험 모드가 루프백·가짜 백엔드에서만 켜지는지.
-- `test_pairing.py`: URI 인코딩/디코딩(폰 앱과 같은 예시 문자열), 코드 만료, 잘못된 코드·토큰 거부, 5회 잠금, `POST /pair` 확정 전후의 토큰 인증.
+- `test_pairing.py`: URI 인코딩/디코딩(폰 앱과 같은 예시 문자열, 토큰이 든 URI 거부), 코드 만료, 잘못된 코드 거부, 5회 잠금, `POST /pair` 응답으로 받은 토큰의 인증, `clipbridge-pair` 출력에 토큰이 없는지.
+- `test_cli_token_args.py`: `cli/*` 에 토큰을 헤더 문자열·주소에 끼워 넣는 줄이 없는지 읽어서 확인하고, `clip2phone`·`link2phone`·`phone-sms`·`phone-notify` 를 가짜 폰·가짜 `clipd` 에 대고 돌려 헤더는 도착하고 `curl` 명령 인자에는 토큰이 없는지 봅니다.
 - `test_macnotify.py`: alerter 인자 만들기, 결과(JSON·예전 텍스트) 읽기, 같은 알림 갈아끼우기, 폰에서 지울 때 폰으로 되보내지 않기, 앱별 3개·전체 20개 상한. 가짜 alerter 셸 스크립트로 돌립니다.
 - `test_transfer.py`: 연결이 중간에 끊긴 업로드를 `HEAD` 위치에서 이어 보내기, 이미 받은 파일을 두 번 저장하지 않기, 앞 자리 다시 보내기·뒤로 건너뛰기(409)·해시 불일치, 내려받기 Range·416·원본이 바뀌면 410, 클립보드 이미지 상한·되쏘지 않기, `check_open_url` 경계값.
 - `test_phone_extras.py`: `phone-battery`·`phone-media`·`phone-ring` 셸 스크립트를 임시 HOME 에서 실제로 돌립니다. 가짜 폰이 표본 응답을 주고, 스크립트가 보낸 요청(경로·헤더·본문)을 표본과 맞춥니다. 폰과 연결되지 않을 때 시험용 `clipd` 의 마지막 보고로 넘어가는지, 토큰이 출력에 찍히지 않는지, 배터리 형식 검사와 "부족" 알림(내려올 때 한 번)도 봅니다.
@@ -330,7 +331,7 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 폰 쪽(`android/app/src/test/`, JVM):
 
 - `SecurityDefaultsTest`: 소스와 매니페스트를 읽어 0.0.0.0 바인딩 폴백, URL 쿼리 토큰, 권한 보호도 이유도 없는 exported 컴포넌트, 토큰 없는 `/health` 의 상세 응답, `ClipReceiver` exported 가 다시 들어오면 실패합니다.
-- `PairUriTest`: 페어링 URI 인코딩/디코딩, 잘못된 주소·코드·토큰 거부, 빌드 설정에 토큰 주입이 다시 생기지 않는지.
+- `PairUriTest`: 페어링 URI 인코딩/디코딩, 잘못된 주소·코드 거부, 토큰이 든 URI 거부, 빌드 설정에 토큰 주입이 다시 생기지 않는지.
 - `NotifyActionsTest`: 알림 버튼 고르기(최대 3개, 시스템 추천·답장 칸 제외)와 답장 글을 넣을 입력 칸 고르기.
 - `UrlPickTest`: 공유 글에서 http·https 주소 고르기, 다른 스킴 거절.
 - `BatteryTest`·`MediaTest`·`RingTest`: 배터리를 맥에 보낼지(온도만 바뀌면 보내지 않음, 30분마다, 실패 뒤 60초 쉼), 미디어 대상 고르기·toggle·이전 곡 되감기·실패 코드, 벨 시간 5~120초·울리는 중 다시 시작하면 끝날 시각만 늦추기·두 번 끄지 않기, 끝날 때 볼륨·손전등을 되돌리는 코드가 남아 있는지.
