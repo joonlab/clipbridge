@@ -304,7 +304,7 @@ class ClipdTransferTest(unittest.TestCase):
         # 받은 이미지는 clipwatch 가 되쏘지 않게 표시해 둔다
         png = c.PNG_MAGIC + b"body"
         self.assertEqual(self.req("POST", "/clip-image", png, {"Content-Type": "image/png"})[0], 200)
-        self.assertEqual(c._suppress_image, hashlib.sha256(png).hexdigest())
+        self.assertIn(hashlib.sha256(png).hexdigest(), c._SUPPRESS_IMAGE.pending())
 
     def test_image_event_from_clipwatch(self):
         """clipwatch 가 떨어뜨린 PNG 만 읽고, 읽은 뒤 지우고, 폰에서 받은 이미지는 되쏘지 않는다."""
@@ -324,7 +324,7 @@ class ClipdTransferTest(unittest.TestCase):
             c.handle_image_event({"n": 1, "concealed": False, "image": p})
             self.assertEqual(sent, [png]); self.assertFalse(os.path.exists(p))
             # 폰에서 방금 받은 것
-            c._suppress_image = hashlib.sha256(png).hexdigest()
+            c._SUPPRESS_IMAGE.add(hashlib.sha256(png).hexdigest())
             c.handle_image_event({"n": 2, "concealed": False, "image": drop(png)})
             self.assertEqual(len(sent), 1)
             # 비밀번호 관리자 표시

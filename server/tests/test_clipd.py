@@ -209,3 +209,116 @@ class CliNoQueryTokenTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SuppressConcurrencyTest(unittest.TestCase):
+    """되쏘기 방지(_SUPPRESS·_SUPPRESS_IMAGE)를 요청 스레드 여럿과 clipwatch 스레드가 같이 써도 값이 섞이지 않는다."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="clipd-suppress-")
+        cls.clipd = _load_clipd(cls.tmp)
+        cls.server = cls.clipd.QuietHTTPServer(("127.0.0.1", 0), cls.clipd.Handler)
+        cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        self.clipd._SUPPRESS.clear()
+        self.clipd._SUPPRESS_IMAGE.clear()
+
+    def _post(self, path, data, ctype):
+        r = urllib.request.Request(self.base + path, data=data, method="POST",
+                                   headers={"X-ClipBridge-Token": TOKEN, "Content-Type": ctype})
+        with urllib.request.urlopen(r, timeout=10) as resp:
+            return resp.status
+
+    def _together(self, jobs):
+        """jobs 를 스레드마다 하나씩 같은 순간에 시작한다. 예외는 모아서 돌려준다."""
+        gate = threading.Barrier(len(jobs))
+        errors = []
+
+        def run(job):
+            try:
+                gate.wait(5)
+                job()
+            except Exception as e:   # noqa: BLE001
+                errors.append(e)
+        ts = [threading.Thread(target=run, args=(j,)) for j in jobs]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(15)
+        return errors
+
+    def test_suppressor_unit(self):
+        now = [0.0]
+        s = self.clipd.Suppressor(clock=lambda: now[0])
+        s.add("a"); s.add("a"); s.add("b")
+        self.assertTrue(s.take("a"))
+        self.assertTrue(s.take("a"), "같은 값을 두 번 받았으면 두 번 거른다")
+        self.assertFalse(s.take("a"))
+        self.assertFalse(s.take("c"))
+        now[0] = s.TTL + 1
+        self.assertFalse(s.take("b"), "TTL 이 지나면 잊는다(맥에서 같은 글을 다시 복사하면 보낸다)")
+        for i in range(s.MAX + 5):
+            s.add(str(i))
+        self.assertEqual(len(s.pending()), s.MAX)
+
+    def test_parallel_clip_posts_all_suppressed(self):
+        """폰이 거의 동시에 글 12개를 보내도 clipwatch 가 그 12개를 하나도 되쏘지 않는다."""
+        texts = [f"동시 {i}" for i in range(12)]
+        errors = self._together([lambda t=t: self.assertEqual(self._post("/clip", t.encode(), "text/plain"), 200)
+                                 for t in texts])
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted(self.clipd._SUPPRESS.pending()), sorted(texts))
+        took = []
+        errors = self._together([lambda t=t: took.append(self.clipd._SUPPRESS.take(t)) for t in texts])
+        self.assertEqual(errors, [])
+        self.assertEqual(took, [True] * len(texts))
+        self.assertEqual(self.clipd._SUPPRESS.pending(), [])
+
+    def test_parallel_add_and_take_no_lost_values(self):
+        """add 와 take 가 섞여도 넣은 값마다 정확히 한 번 걸러진다(Lock 이 없으면 목록을 덮어써 값이 사라진다)."""
+        s = self.clipd.Suppressor()
+        s.MAX = 10_000
+        n = 400
+        for i in range(n):
+            s.add(f"pre{i}")
+        took = []
+        jobs = []
+        for w in range(8):
+            def add_job(w=w):
+                for i in range(n):
+                    s.add(f"w{w}-{i}")
+            def take_job(w=w):
+                for i in range(w, n, 8):
+                    took.append(s.take(f"pre{i}"))
+            jobs += [add_job, take_job]
+        self.assertEqual(self._together(jobs), [])
+        self.assertEqual(took.count(True), n)
+        left = s.pending()
+        self.assertEqual(len(left), 8 * n)
+        self.assertFalse(any(v.startswith("pre") for v in left))
+
+    def test_parallel_image_posts_all_suppressed(self):
+        """폰 클립보드 이미지를 동시에 여러 장 보내도 각 해시가 모두 기억된다."""
+        import hashlib
+        pngs = [self.clipd.PNG_MAGIC + f"img{i}".encode() for i in range(8)]
+        errors = self._together([lambda p=p: self.assertEqual(self._post("/clip-image", p, "image/png"), 200)
+                                 for p in pngs])
+        self.assertEqual(errors, [])
+        for p in pngs:
+            self.assertTrue(self.clipd._SUPPRESS_IMAGE.take(hashlib.sha256(p).hexdigest()))
+
+    def test_source_uses_lock(self):
+        with open(CLIPD, encoding="utf-8") as f:
+            src = f.read()
+        body = src[src.index("class Suppressor"):src.index("_SUPPRESS = Suppressor()")]
+        self.assertIn("threading.Lock()", body)
+        self.assertEqual(body.count("with self._lock:"), 4)
+        self.assertNotIn("global _suppress", src)

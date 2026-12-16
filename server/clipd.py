@@ -296,10 +296,55 @@ def notify(title, body):
 
 # ── 맥 → 폰 전송 ────────────────────────────────────────────────────────────
 
+class Suppressor:
+    """폰에서 받아 맥 클립보드에 넣은 값을 잠시 기억해, clipwatch 가 그 변경을 다시 폰으로 보내지 않게 한다.
+
+    요청 처리 스레드(ThreadingHTTPServer)와 clipwatch 를 읽는 스레드가 같이 쓰므로 Lock 으로 감싼다.
+    폰이 거의 동시에 두 번 보내도 둘 다 걸러지게 한 칸이 아니라 최근 MAX 개를 TTL 초 동안 둔다.
+    take(v) 는 v 가 있으면 하나를 지우고 True 다(한 번 받은 값은 한 번만 거른다).
+    """
+    MAX = 16
+    TTL = 15.0
+
+    def __init__(self, clock=time.monotonic):
+        self._lock = threading.Lock()
+        self._items = []        # [(값, 넣은 시각)] 오래된 순
+        self._clock = clock
+
+    def _expire(self, now):
+        self._items = [(v, t) for v, t in self._items if now - t < self.TTL][-self.MAX:]
+
+    def add(self, value):
+        with self._lock:
+            now = self._clock()
+            self._expire(now)
+            self._items.append((value, now))
+            self._items = self._items[-self.MAX:]
+
+    def take(self, value):
+        with self._lock:
+            self._expire(self._clock())
+            for i, (v, _) in enumerate(self._items):
+                if v == value:
+                    del self._items[i]
+                    return True
+            return False
+
+    def pending(self):
+        """지금 기억하고 있는 값(시험용)"""
+        with self._lock:
+            self._expire(self._clock())
+            return [v for v, _ in self._items]
+
+    def clear(self):
+        with self._lock:
+            self._items = []
+
+
 # 폰에서 받아 pbcopy 한 텍스트. 그대로 되돌려 보내지 않기 위한 표시.
-_suppress = None
+_SUPPRESS = Suppressor()
 # 폰에서 받아 맥 클립보드에 넣은 이미지의 SHA-256. 같은 이유로 되돌려 보내지 않는다.
-_suppress_image = None
+_SUPPRESS_IMAGE = Suppressor()
 # 마지막 전송 성공 여부. 상태가 바뀔 때만 로그한다(끊겨 있으면 로그가 폭주한다).
 _phone_ok = None
 
@@ -692,7 +737,6 @@ CLIP_IMAGE_DIR = os.path.join(STATE_DIR, "clip-images")
 def handle_image_event(ev):
     """clipwatch 의 이미지 이벤트 {"image": <PNG 경로>} 또는 {"image_too_big": <바이트>} 를 처리한다.
     PNG 파일은 읽은 뒤 지운다. 내용은 로그에 남기지 않는다."""
-    global _suppress_image
     if "image_too_big" in ev:
         log(f"🖼 맥 클립보드 이미지가 {ev['image_too_big']} 바이트로 상한을 넘어 폰으로 보내지 않음")
         return
@@ -711,8 +755,7 @@ def handle_image_event(ev):
         except OSError:
             pass
     digest = hashlib.sha256(png).hexdigest()
-    if digest == _suppress_image:          # 폰에서 방금 받은 이미지
-        _suppress_image = None
+    if _SUPPRESS_IMAGE.take(digest):       # 폰에서 방금 받은 이미지
         return
     if not watch_enabled():
         return
@@ -726,7 +769,6 @@ def handle_image_event(ev):
 
 def clipboard_watcher():
     """clipwatch(Swift) 가 흘리는 변경 이벤트를 받아 폰으로 밀어 넣는다."""
-    global _suppress
     while True:
         try:
             proc = subprocess.Popen(
@@ -749,8 +791,7 @@ def clipboard_watcher():
             if not text:
                 continue
             # 폰에서 방금 받은 것을 되쏘지 않는다
-            if text == _suppress:
-                _suppress = None
+            if _SUPPRESS.take(text):
                 continue
             if not watch_enabled():
                 continue
@@ -1124,7 +1165,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _recv_clip_image(self):
         """POST /clip-image — 폰 클립보드의 이미지(PNG)를 맥 클립보드에 넣는다."""
-        global _suppress_image
         n = int(self.headers.get("Content-Length", 0) or 0)
         if n <= 0 or n > MAX_CLIP_IMAGE_BYTES:
             self._reply(413, {"ok": False, "error": "bad length"})
@@ -1136,7 +1176,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not png.startswith(PNG_MAGIC):
             self._reply(415, {"ok": False, "error": "not png"})
             return
-        _suppress_image = hashlib.sha256(png).hexdigest()    # clipwatch 가 되쏘지 않게
+        _SUPPRESS_IMAGE.add(hashlib.sha256(png).hexdigest())    # clipwatch 가 되쏘지 않게
         if not mac_copy_image(png):
             self._reply(500, {"ok": False, "error": "clipboard failed"})
             return
@@ -1190,7 +1230,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._reply(200, {"ok": True, "device_id": dev["id"], "token": dev["token"]})
 
     def do_POST(self):
-        global _suppress
         if self._route() == "/pair":
             self._pair()
             return
@@ -1354,7 +1393,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except json.JSONDecodeError:
                 pass
 
-        _suppress = text          # 방금 받은 것을 watcher 가 되쏘지 않게
+        _SUPPRESS.add(text)       # 방금 받은 것을 watcher 가 되쏘지 않게
         mac_copy(text)
         log(f"폰 → 맥 {len(text)}자")   # 내용은 남기지 않는다
         self._reply(200, {"ok": True, "chars": len(text)})
