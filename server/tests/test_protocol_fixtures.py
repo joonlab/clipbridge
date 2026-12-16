@@ -683,5 +683,42 @@ class PairingUriFixtureTest(unittest.TestCase):
                     self.pairing.parse_uri(uri)
 
 
+class GenFixturesTest(unittest.TestCase):
+    """protocol/gen_fixtures.py 를 돌린 결과가 커밋된 표본과 글자 그대로 같은지."""
+
+    GEN = os.path.join(os.path.dirname(FIXTURES), "gen_fixtures.py")
+
+    def run_gen(self, *args):
+        import subprocess
+        import sys
+        return subprocess.run([sys.executable, "-B", self.GEN, *args], capture_output=True, text=True, timeout=60)
+
+    def test_committed_fixtures_match_script(self):
+        r = self.run_gen("--check")
+        self.assertEqual(r.returncode, 0, "표본 파일이 gen_fixtures.py 와 다르다 — 스크립트를 고치고 다시 돌릴 것\n" + r.stderr)
+
+    def test_check_catches_hand_edits_and_strays(self):
+        """--check 가 실제로 다른 것을 잡는지(빈 비교가 통과하는 것을 막는다). 임시 폴더에서 본다."""
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "fixtures")
+            self.assertEqual(self.run_gen("--out", out).returncode, 0)
+            self.assertEqual(self.run_gen("--check", "--out", out).returncode, 0)
+            path = os.path.join(out, "mac.clip.get.json")
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text.replace('"ok": true', '"ok": false', 1))
+            r = self.run_gen("--check", "--out", out)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("mac.clip.get.json", r.stderr)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            shutil.copy(path, os.path.join(out, "mac.stray.json"))
+            r = self.run_gen("--check", "--out", out)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("mac.stray.json", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

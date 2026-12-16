@@ -3,6 +3,13 @@
   "about": "맥 통화 알림에서 «받기»를 눌렀다. 폰은 통화 알림의 해당 PendingIntent 를 보낸다(전화 권한 없이). action 은 answer·decline·hang_up",
   "server": "phone",
   "client": "clipd",
+  "setup": {
+    "call_alerter_output": {
+      "activationType": "actionClicked",
+      "activationValue": "받기",
+      "activationValueIndex": "0"
+    }
+  },
   "request": {
     "method": "POST",
     "path": "/call/action",
@@ -15,13 +22,6 @@
         "key": "0|com.example.dialer|1|null|10002",
         "action": "answer"
       }
-    }
-  },
-  "setup": {
-    "call_alerter_output": {
-      "activationType": "actionClicked",
-      "activationValue": "받기",
-      "activationValueIndex": "0"
     }
   },
   "response": {

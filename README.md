@@ -104,7 +104,7 @@ server/       clipd.py(맥 서버) · pairing.py(페어링·기기 토큰) · tr
               clipwatch.swift(맥 클립보드 감시) · install-launchd.sh · tests/(파이썬 테스트)
 cli/          명령들 + clipbridge-env.sh(공통 설정) · lib-device.sh(무선 adb 연결) · install.sh
 extras/       swiftbar — 메뉴바 플러그인(폰 배터리·벨·미디어). 자동으로 설치하지 않는다
-protocol/     PROTOCOL.md(엔드포인트·헤더·JSON 형식) · fixtures/(요청·응답 표본, 맥·폰 테스트가 같이 읽음)
+protocol/     PROTOCOL.md(엔드포인트·헤더·JSON 형식) · fixtures/(요청·응답 표본, 맥·폰 테스트가 같이 읽음) · gen_fixtures.py(표본을 만드는 스크립트)
 scripts/      e2e.sh — 시험용 clipd 와 폰 앱 코드(JVM)로 주고받는 E2E
 skills/       foldphone — Claude Code 스킬
 docs/         VERIFY.md(실기 확인 목록) · 목업 HTML(docs/mockups) · 이미지(docs/images)
@@ -344,7 +344,9 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 - 맥 쪽 `server/tests/test_protocol_fixtures.py`: 표본 요청을 시험용 `clipd` 에 그대로 보내 응답과 효과(가짜 클립보드, 받은 파일, 가짜 알림, 페어링 기기, 배터리)를 확인합니다. `clipd` 가 폰으로 보내는 요청(`push_to_phone`, 알림 답장, 통화 버튼)은 가짜 폰과 가짜 alerter 로 받아 `phone.*` 표본과 맞춥니다. `clipd.py` 의 경로마다 표본이 있는지도 봅니다.
 - 폰 쪽 `ProtocolFixtureTest`(JVM): `MacApi` 가 만든 요청이 `mac.*` 표본과 같은지, 표본 응답을 읽어 내는지 봅니다. `PhoneApi` 는 `phone.*` 표본 요청을 읽어 같은 모양의 응답을 내야 합니다. 표본을 새로 넣고 처리를 넣지 않으면 실패합니다.
 
-엔드포인트를 추가하거나 형식을 바꾸면 같은 커밋에 표본, PROTOCOL.md 표 한 줄, 두 테스트의 처리를 같이 넣습니다(PROTOCOL.md 7·8절).
+표본 JSON 은 `protocol/gen_fixtures.py` 가 만듭니다. 파일을 손으로 고치지 않고 스크립트를 고친 뒤 `python3 protocol/gen_fixtures.py` 로 다시 씁니다. `test_protocol_fixtures.py` 가 스크립트 결과와 커밋된 파일이 같은지 봅니다.
+
+엔드포인트를 추가하거나 형식을 바꾸면 같은 커밋에 표본(스크립트와 결과 파일), PROTOCOL.md 표 한 줄, 두 테스트의 처리를 같이 넣습니다(PROTOCOL.md 7·8절).
 
 ### E2E (`scripts/e2e.sh`)
 

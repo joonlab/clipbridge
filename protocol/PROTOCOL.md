@@ -136,6 +136,18 @@ QR 에는 맥 주소·포트·일회용 코드만 담습니다. 기기 토큰은
 
 `fixtures/<id>.json` 하나가 요청 하나와 그 응답입니다. 모두 지어낸 값이고 실제 주소·토큰·대화·알림 내용은 넣지 않습니다.
 
+표본 파일은 `protocol/gen_fixtures.py` 가 만듭니다. 원본은 이 스크립트이고 JSON 파일은 그 결과입니다.
+
+```bash
+python3 protocol/gen_fixtures.py          # 표본 파일을 모두 다시 쓴다
+python3 protocol/gen_fixtures.py --check  # 쓰지 않고 비교만 한다(다르면 파일 이름을 찍고 종료 코드 1)
+```
+
+- 표본 하나는 스크립트의 `add("<id>", about=…, server=…, client=…, request=req(…), response=…, setup=…, effect=…)` 한 덩어리입니다.
+- 이어받기 파일의 SHA-256·바이트 수·`Content-Range`, 사진의 `Content-Length` 처럼 다른 값에서 나오는 값은 스크립트가 계산합니다(`UPLOAD_TEXT`·`OFFER_TEXT`·`PHOTO_TEXT` 등).
+- 파일은 `json.dumps(ensure_ascii=False, indent=2)` 와 끝 줄바꿈 하나로 쓰고, 최상위 키 순서는 `id`·`about`·`server`·`client`·`setup`·`request`·`response`·`effect` 입니다.
+- `server/tests/test_protocol_fixtures.py` 의 `GenFixturesTest` 가 `--check` 를 돌려, 스크립트와 커밋된 파일이 어긋나면(손으로 고친 파일, 스크립트에 없는 파일 포함) 실패합니다.
+
 ```json
 {
   "id": "mac.clip.post.text",
@@ -187,11 +199,11 @@ android/gradlew -p android :app:testDebugUnitTest
 
 ## 8. 엔드포인트를 바꿀 때 지킬 것
 
-1. 새 엔드포인트를 넣거나 요청·응답 형식을 바꾸면 **같은 커밋에** `fixtures/` 표본을 추가하거나 고칩니다. 성공 응답 하나는 꼭 넣고, 거절·오류 응답이 따로 있으면 그것도 넣습니다.
+1. 새 엔드포인트를 넣거나 요청·응답 형식을 바꾸면 **같은 커밋에** 표본을 추가하거나 고칩니다. JSON 파일을 손으로 고치지 않고 `protocol/gen_fixtures.py` 의 `add(...)` 를 고친 뒤 `python3 protocol/gen_fixtures.py` 를 돌려 나온 파일을 같이 커밋합니다. 표본을 없앨 때는 `add(...)` 를 지우고 그 JSON 파일도 지웁니다(`--check` 가 남은 파일을 알려 줍니다). 성공 응답 하나는 꼭 넣고, 거절·오류 응답이 따로 있으면 그것도 넣습니다.
 2. 이 문서의 4절 또는 5절 표에 한 줄을 넣습니다.
 3. 폰 앱이 보내거나 받는 것이면 `wire/MacApi.kt` 또는 `wire/PhoneApi.kt` 에 함수를 만들고, `ProtocolFixtureTest.kt` 의 `macCases`/`phoneCases` 에 표본 id 와 처리를 넣습니다. 넣지 않으면 그 테스트가 "처리가 없다"로 실패합니다.
 4. 맥이 받는 것이면 `test_protocol_fixtures.py` 가 표본을 자동으로 돌립니다. 새 `setup`·`effect` 키가 필요하면 그 파일과 7절 목록에 같이 넣습니다.
-5. 두 테스트와 `scripts/e2e.sh` 를 돌려 통과를 확인합니다.
+5. `python3 protocol/gen_fixtures.py --check`, 두 테스트, `scripts/e2e.sh` 를 돌려 통과를 확인합니다.
 6. 표본에는 지어낸 값만 넣습니다. 실제 tailnet 주소·기기 이름·토큰·전화번호·대화·알림 내용은 넣지 않습니다.
 
 ## 9. 크로스플랫폼 E2E (`scripts/e2e.sh`)
