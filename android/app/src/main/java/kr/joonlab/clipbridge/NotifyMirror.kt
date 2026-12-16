@@ -9,6 +9,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import kr.joonlab.clipbridge.notify.NotifyActions
+import kr.joonlab.clipbridge.notify.ReplyEcho
 import kr.joonlab.clipbridge.wire.MacApi
 import kr.joonlab.clipbridge.wire.MacClient
 import kr.joonlab.clipbridge.wire.PhoneApi
@@ -33,8 +34,6 @@ class NotifyMirror : NotificationListenerService() {
 
     companion object {
         private const val TAG = "ClipBridge"
-        /** 맥에서 답장·버튼을 누른 뒤, 그 알림이 갱신돼도 맥에 다시 띄우지 않는 시간 */
-        private const val QUIET_AFTER_COMMAND_MS = 10_000L
 
         /** 지금 연결된 리스너. 알림 접근이 꺼져 있으면 null 이다. */
         @Volatile var instance: NotifyMirror? = null
@@ -45,13 +44,19 @@ class NotifyMirror : NotificationListenerService() {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) = size > 200
         }
 
-        /** 맥으로 보낸 알림 key. 이것만 지워질 때 맥에 알린다(다른 알림 삭제로 맥을 깨우지 않게). */
-        private val forwarded = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) = size > 300
+        /**
+         * 맥으로 보낸 알림 key → 마지막으로 보낸 내용("패키지|제목|본문").
+         * 이 key 만 지워질 때 맥에 알린다(다른 알림 삭제로 맥을 깨우지 않게).
+         */
+        private val forwarded = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 300
         }
 
-        /** key → 이 시각까지 다시 보내지 않음(맥에서 답장한 직후의 갱신) */
-        private val quietUntil = HashMap<String, Long>()
+        /**
+         * key → 맥에서 보낸 답장. 그 직후 같은 key 의 갱신이 «내 답장이 반영된 것»이면 맥에 다시 띄우지 않는다.
+         * 새 메시지는 거르지 않는다(판단은 ReplyEcho).
+         */
+        private val pendingReplies = HashMap<String, ReplyEcho.Pending>()
 
         /**
          * 맥에서 온 명령을 처리한다. 성공이면 null, 실패면 error 코드(PhoneApi.notifyCommandStatus 참고).
@@ -95,16 +100,11 @@ class NotifyMirror : NotificationListenerService() {
             if (title.isBlank() && text.isBlank()) return
 
             val now = System.currentTimeMillis()
-            synchronized(quietUntil) {
-                val until = quietUntil[sbn.key]
-                if (until != null) {
-                    if (now < until) return
-                    quietUntil.remove(sbn.key)
-                }
-            }
+            val sig = "${sbn.packageName}|$title|$text"
+            // 맥에서 답장한 직후, 앱이 내 답장을 넣어 같은 알림을 다시 게시한 것이면 맥에 다시 띄우지 않는다
+            if (isReplyEcho(sbn.key, now, ReplyEcho.Update(sig, text, lastMessage(e), replyHistory(e)))) return
 
             // 같은 내용이 30초 안에 또 오면 버린다(진행률·재게시)
-            val sig = "${sbn.packageName}|$title|$text"
             synchronized(recent) {
                 val last = recent[sig]
                 if (last != null && now - last < 30_000) return
@@ -117,7 +117,7 @@ class NotifyMirror : NotificationListenerService() {
             } catch (ex: Exception) { sbn.packageName }
 
             val summary = NotifyActions.summarize(infos(n.actions))
-            synchronized(forwarded) { forwarded[sbn.key] = now }
+            synchronized(forwarded) { forwarded[sbn.key] = sig }
 
             post(MacApi.notifyPost(Config.TOKEN, MacApi.Notice(
                 pkg = sbn.packageName,
@@ -140,7 +140,7 @@ class NotifyMirror : NotificationListenerService() {
             CallWatch.removed(sbn.key)
             val sent = synchronized(forwarded) { forwarded.remove(sbn.key) != null }
             if (!sent) return
-            synchronized(quietUntil) { quietUntil.remove(sbn.key) }
+            synchronized(pendingReplies) { pendingReplies.remove(sbn.key) }
             post(MacApi.notifyRemovedPost(Config.TOKEN, sbn.key))
         } catch (ex: Exception) {
             Log.w(TAG, "알림 삭제 처리 실패: ${ex.message}")
@@ -191,7 +191,7 @@ class NotifyMirror : NotificationListenerService() {
                         val results = Bundle().apply { p.value.results.forEach { (k, v) -> putCharSequence(k, v) } }
                         val fillIn = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                         RemoteInput.addResultsToIntent(action.remoteInputs, fillIn, results)
-                        quiet(cmd.key)
+                        remember(cmd.key, p.value.results.values.first())
                         action.actionIntent.send(this, 0, fillIn)
                         null
                     }
@@ -199,7 +199,6 @@ class NotifyMirror : NotificationListenerService() {
                 is PhoneApi.NotifyCommand.Action -> when (val p = NotifyActions.planAction(infos, cmd.index)) {
                     is NotifyActions.Outcome.Fail -> p.why.code
                     is NotifyActions.Outcome.Ok -> {
-                        quiet(cmd.key)
                         actions!![p.value].actionIntent.send()
                         null
                     }
@@ -246,7 +245,38 @@ class NotifyMirror : NotificationListenerService() {
         }
     }
 
-    private fun quiet(key: String) {
-        synchronized(quietUntil) { quietUntil[key] = System.currentTimeMillis() + QUIET_AFTER_COMMAND_MS }
+    // ── 답장 직후의 갱신 거르기(ReplyEcho) ─────────────────────────────────
+
+    /** 맥에서 보낸 답장을 기억한다. 그때 맥에 떠 있던 내용(sentSig)도 같이 둔다 */
+    private fun remember(key: String, reply: String) {
+        val sent = synchronized(forwarded) { forwarded[key] }
+        synchronized(pendingReplies) {
+            pendingReplies[key] = ReplyEcho.Pending(reply, System.currentTimeMillis(), sent)
+        }
     }
+
+    /** 이 갱신이 내 답장의 반영이면 true. 새 메시지가 오거나 기한이 지나면 기억을 지운다 */
+    private fun isReplyEcho(key: String, now: Long, u: ReplyEcho.Update): Boolean = synchronized(pendingReplies) {
+        val p = pendingReplies[key] ?: return false
+        if (ReplyEcho.isEcho(p, now, u)) return true
+        pendingReplies.remove(key)
+        false
+    }
+
+    /** MessagingStyle 의 마지막 메시지. 보낸 사람이 없으면 나(이 폰 사용자)다 */
+    @Suppress("DEPRECATION")
+    private fun lastMessage(e: Bundle): ReplyEcho.Message? = try {
+        val last = e.getParcelableArray(Notification.EXTRA_MESSAGES)?.lastOrNull() as? Bundle
+        last?.let {
+            ReplyEcho.Message(
+                text = it.getCharSequence("text")?.toString().orEmpty(),
+                fromSelf = it.getCharSequence("sender") == null && it.get("sender_person") == null,
+            )
+        }
+    } catch (_: Exception) { null }
+
+    /** 앱이 알림에 붙인 답장 기록(최근 것이 앞) */
+    private fun replyHistory(e: Bundle): List<String> = try {
+        e.getCharSequenceArray(Notification.EXTRA_REMOTE_INPUT_HISTORY)?.map { it.toString() }.orEmpty()
+    } catch (_: Exception) { emptyList() }
 }
