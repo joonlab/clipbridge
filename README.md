@@ -282,7 +282,7 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 
 토큰은 "내 기기"라는 증명이라서, 토큰을 가진 쪽은 아래 일을 할 수 있습니다. 쓰지 않는 기능은 폰 권한을 주지 않으면 같이 막힙니다.
 
-- 맥 `clipd`: 맥 클립보드 읽기·쓰기(`/clip`), 파일·이미지 넣기, 맥 브라우저에서 주소 열기(`/open`), 맥 알림 띄우기(`/notify`, `/call`).
+- 맥 `clipd`: 맥 클립보드 읽기·쓰기(`/clip`), 파일·이미지 넣기, 맥 브라우저에서 주소 열기와 `CLIPBRIDGE_OPEN_SCHEMES` 에 넣은 앱 주소 열기(`/open`, 예: 회의 앱 참가 주소), 맥 알림 띄우기(`/notify`, `/call`). 앱 스킴을 넣을수록 토큰을 가진 쪽이 맥에서 열 수 있는 것이 늘어나므로 쓰는 앱만 넣으세요.
 - 폰 수신 서버: 폰 클립보드 쓰기, 파일 받게 하기(`/fetch`), 문자 읽기·보내기(`/sms`, `READ_SMS`·`SEND_SMS` 권한이 있을 때), 알림에 답장·버튼·닫기·열기(`/notify/*`, 알림 접근이 있을 때), 미디어 조작·벨 울리기, 사진·동영상 목록·원본 읽기(**사진·동영상 보기** 권한이 있을 때), 전화 받기·거절·끊기(알림 접근이 있을 때), 아무 번호로 전화 걸기(**전화 걸기** 권한이 있을 때, 없으면 다이얼러에 번호만 채움). 전화 걸기는 요금이 나갈 수 있는 동작이라 쓰지 않으면 허용하지 마세요. `phone-sms send` 는 매번 확인을 묻지만, 이 확인은 CLI 에만 있고 `/sms` 를 직접 부르면 묻지 않습니다.
 
 ### 알려진 한계
@@ -321,7 +321,7 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 - JVM 클래스 하나만: `android/gradlew -p android :app:testDebugUnitTest --tests '*.PairUriTest'`
 - 네트워크 없이 E2E: `E2E_GRADLE_ARGS=--offline scripts/e2e.sh`
 
-2026-12-16 에 이 저장소에서 돌린 결과: 파이썬 147개 통과, JVM 97개 중 95개 통과·2개 건너뜀(`CrossPlatformE2ETest`·`PhoneCoreE2ETest`, E2E 환경변수가 없을 때), `e2e.sh` 1부·2부 통과.
+2026-12-16 에 이 저장소에서 돌린 결과: 파이썬 155개 통과, JVM 105개 중 103개 통과·2개 건너뜀(`CrossPlatformE2ETest`·`PhoneCoreE2ETest`, E2E 환경변수가 없을 때), `e2e.sh` 1부·2부 통과.
 
 ### 단위 테스트
 
@@ -368,7 +368,7 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 
 1. JVM 폰 서버가 QR 페어링을 하고 응답의 기기 토큰을 저장합니다. 이때부터 `clipd` 와 CLI 는 이 토큰으로 폰에 보내고, 폰 서버는 같은 토큰으로 확인합니다.
 2. 폰 서버가 `clipd` 에 알림 세 건(답장 칸, 버튼 두 개, 둘 다 없음)을 올립니다. `clipd` 가 가짜 alerter 결과를 폰 `/notify/reply`·`/notify/action`·`/notify/dismiss` 로 보내는지 봅니다(버튼은 폰 쪽 번호 2 로 돌아와야 함).
-3. 통화 수신 중을 올리면 `clipd` 가 **받기** 결과를 폰 `/call/action` answer 로, 통화 중을 올리면 **끊기** 를 hang_up 으로 보냅니다.
+3. 통화 수신 중을 올리면 `clipd` 가 **받기** 결과를 폰 `/call/action` answer 로, 통화 중을 올리면 **끊기** 를 hang_up 으로 보냅니다. 두 번째 수신 중 통화는 가짜 alerter 가 알림을 닫고, `clipd` 가 그것을 decline 으로 보내는지 봅니다.
 4. 스크립트가 `clipd` `POST /push`(본문 없이, 가짜 맥 클립보드를 읽어 폰 `/clip`) → `clip2phone "<글>"` → 폰 `/clip-image` → `file2phone` 을 돌립니다. `file2phone` 때 폰 서버는 첫 `/fetch` 를 700000 바이트에서 끊고 504 를 돌려줍니다. `file2phone` 이 다시 부르면 폰은 `.part` 에서 Range 로 이어 받고 SHA-256 을 확인한 뒤에만 「다운로드」에 넣습니다.
 5. 틀린 토큰으로 폰에 보내면 403 인지 봅니다.
 
@@ -376,7 +376,7 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 
 ### 테스트가 변경을 잡는지
 
-기능을 넣을 때 코드를 일부러 틀리게 바꿔 테스트가 실패하는지 보고 되돌렸습니다. 예: `MacApi` 의 Content-Type 을 바꾸면 `ProtocolFixtureTest` 가, `clipd` 의 `unquote_plus` 를 `unquote` 로 바꾸면 `e2e.sh` 가, `transfer.finish` 의 해시 확인을 끄면 `[mac.files.put.bad-hash]` 표본이, `Ring.MAX_SECONDS` 를 300 으로 바꾸면 `phone.ring.post.long` 표본이, 통화 버튼 이름 목록에 **통화** 를 넣으면 `CallsTest` 가, `PhoneHttpCore` 가 `/fetch` 때마다 `.part` 를 지우게 하면 `e2e.sh` 2부(이어 받지 않음)가 실패했습니다.
+기능을 넣을 때 코드를 일부러 틀리게 바꿔 테스트가 실패하는지 보고 되돌렸습니다. 예: `MacApi` 의 Content-Type 을 바꾸면 `ProtocolFixtureTest` 가, `clipd` 의 `unquote_plus` 를 `unquote` 로 바꾸면 `e2e.sh` 가, `transfer.finish` 의 해시 확인을 끄면 `[mac.files.put.bad-hash]` 표본이, `Ring.MAX_SECONDS` 를 300 으로 바꾸면 `phone.ring.post.long` 표본이, 통화 버튼 이름 목록에 **통화** 를 넣으면 `CallsTest` 가, `PhoneHttpCore` 가 `/fetch` 때마다 `.part` 를 지우게 하면 `e2e.sh` 2부(이어 받지 않음)가, 통화 알림 닫기를 상태와 상관없이 거절로 보내게 하면 `test_protocol_fixtures` 의 닫기 테스트 2개가, `open_scheme_blocked` 가 늘 거짓을 내게 하면 `test_transfer` 의 맥에서 열기 테스트 3개가 실패했습니다.
 
 ### 실기 확인
 
@@ -390,9 +390,10 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 - `screen2` 는 보기 전용입니다(Deskreen 이 터치를 넘기지 않습니다). 브라우저 디코딩 지연이 있습니다.
 - `phone-home` 은 One UI 런처의 라벨과 resource-id 에 기대므로 런처가 바뀌면 깨질 수 있습니다. `ls`·`pull` 외의 쓰기 명령은 CLI 형태로는 충분히 돌려 보지 못했습니다.
 - 맥과 폰이 한 쌍이라는 전제입니다. 맥은 여러 폰과 페어링할 수 있지만 맥 → 폰 전송은 가장 최근에 페어링한 폰으로만 갑니다. 폰은 맥 하나와만 페어링합니다.
-- **12월에 넣은 기능은 아직 실기에서 확인하지 않았습니다.** 페어링(QR·Keystore), 알림 답장·삭제 동기화, 파일 이어받기, 클립보드 이미지, **맥에서 열기**, 배터리, 미디어, 벨, 사진, 통화는 빌드, JVM·파이썬 테스트, `scripts/e2e.sh` 까지만 확인했습니다. 폰에서 볼 항목과 방법은 [docs/VERIFY.md](docs/VERIFY.md) 에 있습니다.
+- **12월에 넣은 기능은 아직 실기에서 확인하지 않았습니다.** 페어링(QR·Keystore), 알림 답장·삭제 동기화, 파일 이어받기, 클립보드 이미지, **맥에서 열기**, 배터리, 미디어, 벨, 사진·동영상, 통화(바로 걸기, 수신 중 알림 닫기 = 거절 포함), 앱 스킴 열기는 빌드, JVM·파이썬 테스트, `scripts/e2e.sh` 까지만 확인했습니다. 폰에서 볼 항목과 방법은 [docs/VERIFY.md](docs/VERIFY.md) 에 있습니다.
 - alerter 는 답장 칸과 버튼을 한 알림에 같이 보여 주지 못합니다. 그래서 답장 칸이 있는 알림은 맥에서 답장 칸만 보입니다. 맥 알림은 대화(알림 key)마다 따로 뜨고, 앱 하나에 3개·전체 20개까지만 남습니다(`server/macnotify.py` 의 `PER_APP`·`MAX_LIVE`). `clipd` 가 다시 시작되면 떠 있던 맥 알림에 반응해도 폰으로 가지 않습니다.
 - **삼성 다이얼러에서 받기·거절이 되는지는 실기로 확인하지 않았습니다.** CallStyle 알림(Android 12+ 표준)이면 버튼 이름을 보지 않고 알림이 알려 주는 받기·거절·끊기 동작을 그대로 씁니다. CallStyle 이 아닌 통화 알림은 버튼 이름으로 동작을 고르는데, 삼성 다이얼러의 실제 이름이 규칙(**응답**·**거절**·**종료** 등, `extras/Calls.kt` 의 `labelKind`)과 다르면 맥 알림에 버튼이 빠지거나 `phone-call answer` 가 "누를 통화가 없다"로 끝납니다. 이름이 다르면 `labelKind` 목록에 넣고 `CallsTest` 에 한 줄 더하면 됩니다.
+- **맥에서 열기**의 앱 스킴은 그 앱이 주소를 받아 무엇을 하는지에 따라 위험이 다릅니다. ClipBridge 는 파일·코드·디스크·시스템 설정을 여는 스킴만 막고, 나머지는 설정에 넣은 대로 엽니다. 회의 참가 주소처럼 맥에서 바로 무언가를 시작하는 앱 주소도 있으니 쓰는 앱만 넣으세요.
 - 맥에서 **전화 걸기**는 화면이 꺼져 있거나 **다른 앱 위에 표시**가 꺼져 있으면 바로 걸지 못하고 알림이 뜹니다(누르면 걸립니다). **전화 걸기** 권한이 없으면 다이얼러에 번호만 채웁니다. 긴급 번호는 Android 가 바로 걸기를 막고 다이얼러로 엽니다.
 - 미디어 목록의 앱 이름은 Android 11+ 의 패키지 공개 범위 때문에 앱에 따라 패키지 이름으로 나올 수 있습니다.
 - 배터리 보고는 폰 수신 서버(포그라운드 서비스)가 떠 있는 동안만 갑니다. 서비스가 꺼져 있으면 맥에는 마지막 값만 남습니다.
