@@ -167,7 +167,7 @@ class ShareActivity : ComponentActivity() {
                         if (total == 1) "파일을 보내는 중" else "파일 ${total}개를 보내는 중",
                         "${meta.name} · ${Words.size(meta.size)}", i to total)
                 }
-                val err = FileSender.send(contentResolver, uri)
+                val err = FileSender.send(contentResolver, uri, java.io.File(cacheDir, "send"))
                 if (err == null) { ok++; if (meta.size > 0) bytes += meta.size }
                 else { failed.add(uri to err); names.add(meta.name) }
             }

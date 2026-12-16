@@ -36,6 +36,9 @@ object FileTransfer {
     /** 다시 해도 소용없는 실패(해시 불일치·없는 파일·권한). status 는 HTTP 상태 */
     class Fatal(message: String, val status: Int) : IOException(message)
 
+    /** 보내는 중에 원본이 해시를 낼 때보다 짧아졌다. 망 오류가 아니라서 다시 묻지 않고 부르는 쪽에 넘긴다 */
+    class SourceChanged(message: String) : IOException(message)
+
     fun sha256Hex(input: InputStream): Pair<String, Long> {
         val md = MessageDigest.getInstance("SHA-256")
         val buf = ByteArray(BUF)
@@ -57,7 +60,7 @@ object FileTransfer {
             val s = input.skip(left)
             if (s > 0) { left -= s; continue }
             val r = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
-            if (r < 0) throw IOException("source ended at ${n - left} of $n")
+            if (r < 0) throw SourceChanged("source ended at ${n - left} of $n")
             left -= r
         }
         return input
@@ -130,6 +133,8 @@ object FileTransfer {
                     throw e
                 } catch (e: LegacyServer) {
                     throw e
+                } catch (e: SourceChanged) {
+                    throw e
                 } catch (e: IOException) {
                     // 망이 끊겼다. 스트림을 버리고 HEAD 로 위치를 다시 묻는다
                     stream?.close(); stream = null
@@ -153,13 +158,39 @@ object FileTransfer {
         }
     }
 
+    /**
+     * src 를 올린다. 원본이 해시를 낸 뒤 바뀌었으면(짧아짐 SourceChanged, 맥의 해시 불일치 422) 원본을 한 번 더 열어
+     * 캐시로 복사하면서 해시를 다시 내고 그 복사본으로 다시 보낸다. 복사본은 보낸 뒤(실패해도) 지운다.
+     * 이미 캐시 복사본이면 다시 복사하지 않는다.
+     */
+    fun uploadSource(
+        mac: MacClient,
+        token: String,
+        name: String,
+        src: UploadSource,
+        attempts: Int = 3,
+        chunkBytes: Long = CHUNK_BYTES,
+    ): Upload {
+        try {
+            return upload(mac, token, src.id, name, src.size, src::open, attempts, chunkBytes)
+        } catch (e: IOException) {
+            val changed = e is SourceChanged || (e is Fatal && e.status == 422)
+            if (!changed || src.cached != null) throw e
+            val copy = src.recopy() ?: throw e
+            copy.use { c ->
+                if (c.size !in 1..MAX_FILE_BYTES) throw Fatal("bad size after copy", 413)
+                return upload(mac, token, c.id, name, c.size, c::open, attempts, chunkBytes)
+            }
+        }
+    }
+
     /** 밑의 스트림에서 n 바이트만 읽는다. 닫아도 밑의 스트림은 닫지 않는다 */
     private class Bounded(input: InputStream, private var left: Long) : FilterInputStream(input) {
         override fun read(): Int = if (left <= 0) -1 else super.read().also { if (it >= 0) left-- }
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             if (left <= 0) return -1
             val n = super.read(b, off, minOf(len.toLong(), left).toInt())
-            if (n < 0) throw IOException("source ended early")
+            if (n < 0) throw SourceChanged("source ended early")
             left -= n
             return n
         }

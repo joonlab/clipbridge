@@ -229,7 +229,7 @@ android/gradlew -p android :app:testDebugUnitTest
 
 ### 10-1. 폰 → 맥 (업로드, `wire/FileTransfer.upload` → `server/transfer.py`)
 
-1. 폰이 파일을 한 번 읽어 SHA-256 을 냅니다(이것이 id).
+1. 폰이 파일을 한 번 읽어 SHA-256 을 냅니다(이것이 id). 보낼 때는 원본을 다시 엽니다. 다시 열기가 실패하거나, 다시 연 파일의 길이가 처음 읽은 길이와 다르거나, 보내는 중에 원본이 짧아지거나 맥이 해시 불일치(422)를 주면, 폰은 원본을 앱 캐시 폴더로 복사하면서 해시를 다시 내고 그 복사본으로 처음부터 다시 보냅니다(새 id). 복사본은 보낸 뒤 지웁니다(`wire/UploadSource`).
 2. `HEAD /files/<id>` 로 맥이 가진 바이트 수를 묻습니다. 404 면 0, 200 이면 `Upload-Offset`. `X-Saved` 가 있으면 이미 다 받아 둔 파일이라 더 보내지 않습니다. 501 이면 이어받기가 없는 예전 clipd 라서 `POST /file` 로 보냅니다.
 3. 그 자리부터 `PUT /files/<id>` 를 8MB 조각마다 보냅니다. `Content-Range: bytes <시작>-<끝>/<전체>`, `Content-Length` 는 끝-시작+1 이어야 합니다(아니면 400). 응답의 `offset` 이 다음 시작입니다.
 4. 맥은 받는 바이트를 받은 파일 폴더 안 `.clipbridge-parts/<id>.part` 에 이어 씁니다. 시작이 `.part` 크기보다 크면 `409 {"ok":false,"error":"offset mismatch","offset":<지금>}`(`Upload-Offset` 헤더도). 작으면 그 자리에서 잘라 다시 씁니다(내용이 id 로 정해져 있어 같은 바이트입니다).

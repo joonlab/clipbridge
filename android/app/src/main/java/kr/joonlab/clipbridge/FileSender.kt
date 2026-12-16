@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import kr.joonlab.clipbridge.wire.FileTransfer
 import kr.joonlab.clipbridge.wire.MacApi
 import kr.joonlab.clipbridge.wire.MacClient
+import kr.joonlab.clipbridge.wire.UploadSource
 
 /**
  * 공유받은 파일을 맥(clipd)으로 올린다.
@@ -70,24 +71,23 @@ object FileSender {
      *
      * 먼저 파일을 한 번 읽어 SHA-256 을 낸다. 그 값이 파일 id 라서, 망이 끊겨 다시 공유해도
      * 맥이 가진 자리(HEAD /files/<id>)부터 이어 보내고, 맥은 다 받은 뒤 해시가 맞을 때만 파일로 둔다.
+     * 두 번째 열기가 실패하거나 길이가 다르거나 보내는 중에 내용이 바뀌면, cacheDir 에 복사하면서 해시를 다시 내고
+     * 복사본에서 보낸다. 복사본은 보낸 뒤 지운다(wire/UploadSource).
      * 맥이 예전 clipd(이어받기 없음)면 예전처럼 POST /file 로 한 번에 보낸다.
      */
-    fun send(cr: ContentResolver, uri: Uri): String? = try {
+    fun send(cr: ContentResolver, uri: Uri, cacheDir: java.io.File): String? = try {
         val m = meta(cr, uri)
         val mac = MacClient(Config.MAC_BASE)
         val token = Config.TOKEN
-        val (id, size) = (cr.openInputStream(uri) ?: throw IllegalStateException("스트림 열기 실패"))
-            .use { FileTransfer.sha256Hex(it) }
-        if (size == 0L || size > FileTransfer.MAX_FILE_BYTES) {
-            legacy(cr, uri, mac, token, m.name, size)
-        } else try {
-            FileTransfer.upload(mac, token, id, m.name, size, open = { at ->
-                val input = cr.openInputStream(uri) ?: throw java.io.IOException("스트림 열기 실패")
-                FileTransfer.skipFully(input, at)
-            })
-            null
-        } catch (_: FileTransfer.LegacyServer) {
-            legacy(cr, uri, mac, token, m.name, size)
+        UploadSource.prepare({ cr.openInputStream(uri) }, cacheDir).use { src ->
+            if (src.size == 0L || src.size > FileTransfer.MAX_FILE_BYTES) {
+                legacy(src, mac, token, m.name)
+            } else try {
+                FileTransfer.uploadSource(mac, token, m.name, src)
+                null
+            } catch (_: FileTransfer.LegacyServer) {
+                legacy(src, mac, token, m.name)
+            }
         }
     } catch (e: FileTransfer.Fatal) {
         "HTTP ${e.status}"
@@ -96,11 +96,10 @@ object FileSender {
     }
 
     /** 예전 clipd 용 POST /file. 끊기면 처음부터다 */
-    private fun legacy(cr: ContentResolver, uri: Uri, mac: MacClient, token: String, name: String, size: Long): String? {
-        val r = cr.openInputStream(uri).use { input ->
-            if (input == null) throw IllegalStateException("스트림 열기 실패")
+    private fun legacy(src: UploadSource, mac: MacClient, token: String, name: String): String? {
+        val r = src.open(0).use { input ->
             // 읽기 상한 300초: 대용량도 버티게 넉넉히
-            mac.sendStream("POST", "/file", MacApi.fileHeaders(token, name), input, size,
+            mac.sendStream("POST", "/file", MacApi.fileHeaders(token, name), input, src.size,
                 connectMs = 10_000, readMs = 300_000)
         }
         return if (r.status == 200) null else "HTTP ${r.status}"
