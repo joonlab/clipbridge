@@ -316,7 +316,7 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 - JVM 클래스 하나만: `android/gradlew -p android :app:testDebugUnitTest --tests '*.PairUriTest'`
 - 네트워크 없이 E2E: `E2E_GRADLE_ARGS=--offline scripts/e2e.sh`
 
-2026-12-16 에 이 저장소에서 돌린 결과: 파이썬 141개 통과, JVM 73개 중 71개 통과·2개 건너뜀(`CrossPlatformE2ETest`·`PhoneCoreE2ETest`, E2E 환경변수가 없을 때), `e2e.sh` 1부·2부 통과.
+2026-12-16 에 이 저장소에서 돌린 결과: 파이썬 147개 통과, JVM 97개 중 95개 통과·2개 건너뜀(`CrossPlatformE2ETest`·`PhoneCoreE2ETest`, E2E 환경변수가 없을 때), `e2e.sh` 1부·2부 통과.
 
 ### 단위 테스트
 
