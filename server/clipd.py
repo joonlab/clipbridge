@@ -145,6 +145,23 @@ def test_listen_addr(cfg):
     return host, int(port)
 
 
+def test_phone_port(cfg):
+    """CLIPBRIDGE_TEST_PHONE_PORT=<포트> 를 int 로. 없으면 None.
+
+    scripts/e2e.sh 가 JVM 에 띄운 폰 서버(PhoneHttpCore, 127.0.0.1 임의 포트)로 맥→폰 요청을 보낼 때 쓴다.
+    시험 모드(CLIPBRIDGE_TEST_LISTEN)이고 폰 주소(CLIPBRIDGE_PHONE_HOST)가 루프백일 때만 받는다. 아니면 ValueError."""
+    raw = cfg.get("CLIPBRIDGE_TEST_PHONE_PORT", "").strip()
+    if not raw:
+        return None
+    if not cfg.get("CLIPBRIDGE_TEST_LISTEN", "").strip():
+        raise ValueError("CLIPBRIDGE_TEST_PHONE_PORT 는 CLIPBRIDGE_TEST_LISTEN(시험 모드)과 함께만 쓴다")
+    if cfg.get("CLIPBRIDGE_PHONE_HOST", "") not in TEST_LOOPBACK:
+        raise ValueError("CLIPBRIDGE_TEST_PHONE_PORT 는 CLIPBRIDGE_PHONE_HOST 가 루프백일 때만 쓴다")
+    if not raw.isdigit() or not 1 <= int(raw) <= 65535:
+        raise ValueError(f"CLIPBRIDGE_TEST_PHONE_PORT 가 잘못됐다: {raw!r}")
+    return int(raw)
+
+
 def tailscale_ip():
     """utun 중 100.64/10 (CGNAT, Tailscale 대역) 주소를 찾는다."""
     out = subprocess.run(["ifconfig"], capture_output=True, text=True).stdout
@@ -1364,6 +1381,7 @@ if __name__ == "__main__":
     # 시험 모드(scripts/e2e.sh): 루프백 임의 포트, 가짜 클립보드·알림, 클립보드 감시 없음
     try:
         test_addr = test_listen_addr(CFG)
+        PHONE_PORT = test_phone_port(CFG) or PHONE_PORT
     except ValueError as e:
         print(f"❌ {e}", file=sys.stderr)
         sys.exit(2)

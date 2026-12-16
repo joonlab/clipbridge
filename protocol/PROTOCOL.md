@@ -8,7 +8,7 @@
 | 서버 | 어디서 | 포트 | 여는 주소 | 코드 |
 |---|---|---|---|---|
 | 맥 `clipd` | 맥(launchd) | 8787 | 맥의 Tailscale 주소(100.64.0.0/10) | `server/clipd.py` |
-| 폰 수신 서버 | 폰 앱의 포그라운드 서비스 | 8788 | 폰의 Tailscale 주소(100.64.0.0/10) | `ClipServerService.kt`, 응답은 `wire/PhoneApi.kt` |
+| 폰 수신 서버 | 폰 앱의 포그라운드 서비스 | 8788 | 폰의 Tailscale 주소(100.64.0.0/10) | 소켓은 `ClipServerService.kt`, 요청 처리는 `core/PhoneHttpCore.kt`, 응답은 `wire/PhoneApi.kt` |
 
 - 둘 다 평문 HTTP/1.1 입니다. 통신은 tailnet(WireGuard) 안에서만 오갑니다.
 - Tailscale 주소가 없으면 두 서버 모두 열지 않고 기다립니다. 모든 인터페이스(0.0.0.0)로 여는 일은 없습니다.
@@ -208,7 +208,7 @@ android/gradlew -p android :app:testDebugUnitTest
 
 ## 9. 크로스플랫폼 E2E (`scripts/e2e.sh`)
 
-표본 테스트는 각 쪽을 따로 봅니다. E2E 는 실제 clipd 프로세스와 폰 앱의 JVM 코드(`MacApi`·`MacClient`·`PairUri`)가 네트워크로 주고받는지 봅니다.
+표본 테스트는 각 쪽을 따로 봅니다. E2E 는 실제 clipd 프로세스와 폰 앱의 JVM 코드가 네트워크로 주고받는지 봅니다. 1부(아래 1~5)는 폰 → 맥 방향으로 `MacApi`·`MacClient`·`PairUri` 를, 2부(6~9)는 맥 → 폰 방향으로 폰 수신 서버 코드 `PhoneHttpCore` 를 씁니다.
 
 1. 임시 폴더에 설정·상태·받은 파일 폴더를 만들고, 맥 클립보드 시작값을 가짜 클립보드 파일에 적습니다.
 2. clipd 를 `CLIPBRIDGE_FAKE_MAC=1`, `CLIPBRIDGE_TEST_LISTEN=127.0.0.1:0` 으로 띄웁니다. clipd 는 임의 포트로 열고 `LISTENING <포트>` 를 찍습니다. 이 시험 모드는 가짜 백엔드일 때, 127.0.0.1 에만 열립니다(다른 주소면 시작을 거절).
@@ -216,7 +216,10 @@ android/gradlew -p android :app:testDebugUnitTest
 4. JVM 테스트가 차례로: `/health`(토큰 없음) → `POST /pair`(QR) → `/health`(기기 토큰) → `GET /clip`(맥 시작값) → `POST /clip` → `GET /clip`(방금 보낸 값) → `POST /file`(3MB 임의 바이트) → 같은 파일을 이어받기로(512KB 조각으로 1MB 만 보내고 멈춤 → `HEAD` 로 1MB 확인 → 이어 보냄 → 한 번 더 보내면 맥이 다시 저장하지 않고 앞 이름을 줌) → 맥이 내보낸 2MB 를 700000 바이트에서 멈췄다가 `Range` 로 이어 받기(틀린 토큰은 403) → `POST /clip-image` → 공유 글에서 주소를 골라 `POST /open`(`file:` 주소는 400) → `POST /notify` → `GET /watch` → `POST /battery` 세 번(40%, 15%, 14%. 15% 에서만 `low:true`) → `POST /call` 세 번(수신 중, 통화 중, 끝남. 끝남만 `shown:false`) → 틀린 토큰 403.
 5. 스크립트가 맥 쪽 결과를 직접 확인합니다: 가짜 클립보드 내용, 받은 파일과 원본의 바이트 비교(`cmp`, 예전 방식과 이어받기 둘 다), `.part` 가 남지 않았는지, 이미 받은 파일을 두 번 저장하지 않았는지, 폰 쪽 `.part` 와 맥 원본의 `cmp`, 가짜 클립보드 PNG, 연 주소 기록, 가짜 알림 기록("폰 배터리 15%" 한 번, 받기·거절 알림과 끊기 알림 한 번씩), 상대 이름이 clipd 로그에 없는지, 저장된 배터리(14%), 기기 목록. 끝나면 clipd 를 끄고 임시 폴더를 지웁니다.
 
-맥 → 폰 방향 중 clipd 가 폰 수신 서버로 보내는 것(`/clip`·`/clip-image`·`/fetch` 요청)은 폰 서버가 Android 서비스라 JVM 에서 띄울 수 없어 E2E 에 넣지 않았습니다. 대신 `phone.clip.post`·`phone.clip-image.post`·`phone.fetch.post` 표본으로 두 쪽(clipd·CLI 와 PhoneApi)을 따로 맞춥니다. 폰이 `/fetch` 를 받은 뒤 맥에서 내려받는 부분(`FileTransfer.download`)은 E2E 가 실제 clipd 와 돌립니다.
+6. 폰 수신 서버의 HTTP 처리(`core/PhoneHttpCore.kt`)는 Android 의존이 없습니다. 클립보드·MediaStore·알림·통화 같은 동작은 `core/PhoneBackend` 로 받습니다. JVM 테스트 `PhoneCoreE2ETest` 가 이것을 127.0.0.1 임의 포트로 띄우고, 가짜 `PhoneBackend` 가 받은 것을 임시 폴더에 파일로 남깁니다. 스크립트와 이 테스트는 그 폴더의 파일(`port`, `mac.json`, `ready`, `stop`)로 순서를 맞춥니다.
+7. 두 번째 clipd 를 `CLIPBRIDGE_PHONE_HOST=127.0.0.1`, `CLIPBRIDGE_TEST_PHONE_PORT=<폰 서버 포트>`, `CLIPBRIDGE_ALERTER=<가짜 alerter>` 로 띄웁니다. `CLIPBRIDGE_TEST_PHONE_PORT` 는 `CLIPBRIDGE_TEST_LISTEN` 시험 모드이고 폰 주소가 127.0.0.1 일 때만 받습니다(아니면 시작을 거절). 가짜 alerter 는 답장 칸이 있으면 답장, 버튼이 있으면 첫 버튼, 둘 다 없으면 닫기 결과를 바로 냅니다.
+8. 폰 서버가 QR 페어링으로 기기 토큰을 받고, clipd 에 `POST /notify` 세 건과 `POST /call` 세 건(수신 중·통화 중·끝남)을 보냅니다. clipd 는 가짜 alerter 결과를 `POST /notify/reply`·`/notify/action`(폰 쪽 번호 2)·`/notify/dismiss` 와 `POST /call/action`(answer, hang_up)으로 폰에 보냅니다. 이어서 스크립트가 clipd `POST /push`(본문 없음, 가짜 맥 클립보드 → 폰 `POST /clip`), `clip2phone` → `POST /clip`, 폰 `POST /clip-image`, `file2phone` → `POST /fetch` 를 돌립니다. 폰은 첫 `/fetch` 를 700000 바이트에서 끊고 504 를 돌려주고, `file2phone` 이 다시 부르면 `.part` 에서 `Range` 로 이어 받아 `resumed_from: 700000` 으로 답합니다. 끝으로 틀린 토큰 `POST /clip` 이 403 인지 봅니다.
+9. 스크립트가 폰 쪽 결과를 확인합니다: 클립보드 글과 PNG, 받은 파일과 원본의 `cmp`, `.part` 가 남지 않았는지, 알림·통화 명령의 순서와 값, `/fetch` 가 두 번(끊긴 것, 이어 받은 것)이었는지, 답장 글·통화 상대 이름이 clipd 로그에 없는지.
 
 ## 10. 이어받기 파일 (`/files/<id>`)
 

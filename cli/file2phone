@@ -23,10 +23,7 @@ cb_need phone token
 
 SRV="$(cd "$CB_DIR/../server" && pwd)"
 
-# 토큰은 명령 인자에 싣지 않는다. printf 는 셸 내장이라 ps·실행 기록에 남지 않고, curl 은 -H @파일 로 읽는다.
-tok_header() { printf 'X-ClipBridge-Token: %s\n' "$PHONE_TOKEN"; }
-
-curl -s -m 4 -H @<(tok_header) "http://$PHONE:8788/health" >/dev/null \
+curl -s -m 4 -H @<(cb_phone_tok) "http://$PHONE:$PHONE_PORT/health" >/dev/null \
   || die "폰에 못 닿는다 — 화면을 한 번 켜 보고 ClipBridge 수신 알림이 있는지 확인"
 
 guess_mime() {
@@ -45,8 +42,8 @@ print(extra.get(ext) or mimetypes.guess_type(sys.argv[1])[0] or "application/oct
 send_legacy() {
   local path="$1" name="$2" mime="$3" enc resp
   enc=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote_plus(sys.argv[1]))' "$name")
-  resp=$(curl -s -m 600 -X POST "http://$PHONE:8788/file" \
-      -H @<(tok_header) \
+  resp=$(curl -s -m 600 -X POST "http://$PHONE:$PHONE_PORT/file" \
+      -H @<(cb_phone_tok) \
       -H "X-Filename: $enc" \
       -H "X-Mime: $mime" \
       -H "Content-Type: application/octet-stream" \
@@ -68,8 +65,8 @@ send_one() {
   meta=$(python3 -I "$SRV/transfer.py" offer "$path" "$name" "$mime") || { echo "❌ 내보낼 목록에 못 올림"; return 1; }
   id=$(printf '%s' "$meta" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
   for try in 1 2 3; do
-    out=$(printf '%s' "$meta" | curl -s -m 3600 -w '\n%{http_code}' -X POST "http://$PHONE:8788/fetch" \
-        -H @<(tok_header) -H "Content-Type: application/json" --data-binary @-)
+    out=$(printf '%s' "$meta" | curl -s -m 3600 -w '\n%{http_code}' -X POST "http://$PHONE:$PHONE_PORT/fetch" \
+        -H @<(cb_phone_tok) -H "Content-Type: application/json" --data-binary @-)
     code="${out##*$'\n'}"; body="${out%$'\n'*}"
     case "$code" in
       200)

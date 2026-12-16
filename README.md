@@ -92,7 +92,7 @@ flowchart LR
   KIT -. "adb (무선)" .- Phone
 ```
 
-- `clipd`(맥 8787)와 폰 수신 서버(8788)는 둘 다 Tailscale 대역(100.64.0.0/10)의 IPv4 주소 하나에만 바인딩합니다. 그런 주소가 없으면 `clipd` 는 시작하지 않고(launchd 가 10초 뒤 다시 띄움), 폰 서버는 주소가 생길 때까지 열지 않고 기다립니다. 0.0.0.0 으로 여는 폴백은 없습니다. 시험용 `CLIPBRIDGE_TEST_LISTEN` 은 가짜 백엔드(`CLIPBRIDGE_FAKE_MAC=1`)와 127.0.0.1 에서만 받습니다.
+- `clipd`(맥 8787)와 폰 수신 서버(8788)는 둘 다 Tailscale 대역(100.64.0.0/10)의 IPv4 주소 하나에만 바인딩합니다. 그런 주소가 없으면 `clipd` 는 시작하지 않고(launchd 가 10초 뒤 다시 띄움), 폰 서버는 주소가 생길 때까지 열지 않고 기다립니다. 0.0.0.0 으로 여는 폴백은 없습니다. 시험용 `CLIPBRIDGE_TEST_LISTEN` 은 가짜 백엔드(`CLIPBRIDGE_FAKE_MAC=1`)와 127.0.0.1 에서만 받습니다. 맥 → 폰 E2E 에서 폰 포트를 바꾸는 `CLIPBRIDGE_TEST_PHONE_PORT` 도 이 시험 모드에서, 폰 주소가 127.0.0.1 일 때만 받습니다.
 - 이 두 서버 말고 Tailscale 밖에도 열리는 것이 있습니다. 무선 adb(`lib-device.sh` 가 여는 tcpip 5555)와 `screen2` 의 Deskreen(3131)입니다. 아래 "보안 모델"의 알려진 한계에 적었습니다.
 - 폰은 **페어링**으로 맥과 연결합니다. 맥에서 `clipbridge-pair` 가 띄운 QR 을 폰 앱으로 읽으면(또는 맥 주소와 8자리 코드를 입력하면) 이 폰만 쓰는 토큰이 생깁니다. APK 에는 주소도 토큰도 들어 있지 않습니다.
 - 두 서버 모두 `X-ClipBridge-Token` 헤더를 확인합니다. 토큰 없이 부를 수 있는 것은 `GET /health`(이때는 `{"ok":true}` 만)와 맥의 `POST /pair`(일회용 코드로 확정)뿐입니다. 맥의 APK 받기 페이지(`/`, `/apk/*`)는 브라우저가 헤더를 못 붙이므로 Basic 인증 창으로 토큰을 받습니다.
@@ -105,7 +105,7 @@ server/       clipd.py(맥 서버) · pairing.py(페어링·기기 토큰) · tr
 cli/          명령들 + clipbridge-env.sh(공통 설정) · lib-device.sh(무선 adb 연결) · install.sh
 extras/       swiftbar — 메뉴바 플러그인(폰 배터리·벨·미디어). 자동으로 설치하지 않는다
 protocol/     PROTOCOL.md(엔드포인트·헤더·JSON 형식) · fixtures/(요청·응답 표본, 맥·폰 테스트가 같이 읽음) · gen_fixtures.py(표본을 만드는 스크립트)
-scripts/      e2e.sh — 시험용 clipd 와 폰 앱 코드(JVM)로 주고받는 E2E
+scripts/      e2e.sh — 시험용 clipd 와 폰 앱 코드(JVM)로 주고받는 E2E(폰 → 맥, 맥 → 폰)
 skills/       foldphone — Claude Code 스킬
 docs/         VERIFY.md(실기 확인 목록) · 목업 HTML(docs/mockups) · 이미지(docs/images)
 ```
@@ -306,8 +306,8 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 ```bash
 python3 -B -m unittest discover -s server/tests -v          # 맥 쪽(파이썬)
 ANDROID_HOME=~/Library/Android/sdk \
-  android/gradlew -p android :app:testDebugUnitTest          # 폰 쪽(JVM). CrossPlatformE2ETest 는 여기서 건너뜀
-scripts/e2e.sh                                               # 시험용 clipd 와 폰 앱 코드로 주고받는 E2E
+  android/gradlew -p android :app:testDebugUnitTest          # 폰 쪽(JVM). E2E 두 클래스는 여기서 건너뜀
+scripts/e2e.sh                                               # 시험용 clipd·CLI 와 폰 앱 코드로 주고받는 E2E
 android/gradlew -p android --stop                            # 끝나면 Gradle 데몬을 끈다
 ```
 
@@ -316,13 +316,13 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 - JVM 클래스 하나만: `android/gradlew -p android :app:testDebugUnitTest --tests '*.PairUriTest'`
 - 네트워크 없이 E2E: `E2E_GRADLE_ARGS=--offline scripts/e2e.sh`
 
-2026-12-16 에 이 저장소에서 돌린 결과: 파이썬 140개 통과, JVM 62개 중 61개 통과·1개 건너뜀(`CrossPlatformE2ETest`, E2E 환경변수가 없을 때), `e2e.sh` 통과.
+2026-12-16 에 이 저장소에서 돌린 결과: 파이썬 141개 통과, JVM 73개 중 71개 통과·2개 건너뜀(`CrossPlatformE2ETest`·`PhoneCoreE2ETest`, E2E 환경변수가 없을 때), `e2e.sh` 1부·2부 통과.
 
 ### 단위 테스트
 
 맥 쪽(`server/tests/`):
 
-- `test_clipd.py`: 쿼리 토큰 거부, 헤더 토큰 통과, Basic 인증, `/health` 응답 범위, 바인딩 주소 고르기(`pick_tailscale_ip`), 소스에 와일드카드 바인딩이 없는지, `cli/*` 가 URL 에 `token=` 을 싣지 않는지, 시험 모드가 루프백·가짜 백엔드에서만 켜지는지.
+- `test_clipd.py`: 쿼리 토큰 거부, 헤더 토큰 통과, Basic 인증, `/health` 응답 범위, 바인딩 주소 고르기(`pick_tailscale_ip`), 소스에 와일드카드 바인딩이 없는지, `cli/*` 가 URL 에 `token=` 을 싣지 않는지, 시험 모드가 루프백·가짜 백엔드에서만 켜지는지, 시험용 폰 포트(`CLIPBRIDGE_TEST_PHONE_PORT`)가 시험 모드·루프백 폰 주소에서만 받아지는지.
 - `test_pairing.py`: URI 인코딩/디코딩(폰 앱과 같은 예시 문자열, 토큰이 든 URI 거부), 코드 만료, 잘못된 코드 거부, 5회 잠금, `POST /pair` 응답으로 받은 토큰의 인증, `clipbridge-pair` 출력에 토큰이 없는지.
 - `test_cli_token_args.py`: `cli/*` 에 토큰을 헤더 문자열·주소에 끼워 넣는 줄이 없는지 읽어서 확인하고, `clip2phone`·`link2phone`·`phone-sms`·`phone-notify` 를 가짜 폰·가짜 `clipd` 에 대고 돌려 헤더는 도착하고 `curl` 명령 인자에는 토큰이 없는지 봅니다.
 - `test_macnotify.py`: alerter 인자 만들기, 결과(JSON·예전 텍스트) 읽기, 같은 알림 갈아끼우기, 폰에서 지울 때 폰으로 되보내지 않기, 앱별 3개·전체 20개 상한. 가짜 alerter 셸 스크립트로 돌립니다.
@@ -332,7 +332,8 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 
 폰 쪽(`android/app/src/test/`, JVM):
 
-- `SecurityDefaultsTest`: 소스와 매니페스트를 읽어 0.0.0.0 바인딩 폴백, URL 쿼리 토큰, 권한 보호도 이유도 없는 exported 컴포넌트, 토큰 없는 `/health` 의 상세 응답, `ClipReceiver` exported 가 다시 들어오면 실패합니다.
+- `SecurityDefaultsTest`: 소스와 매니페스트를 읽어 0.0.0.0 바인딩 폴백, URL 쿼리 토큰, 권한 보호도 이유도 없는 exported 컴포넌트, 토큰 없는 `/health` 의 상세 응답, `ClipReceiver` exported 가 다시 들어오면 실패합니다. 폰 수신 서버의 HTTP 처리(`core/PhoneHttpCore.kt`·`core/PhoneBackend.kt`)에 `android.*` import 가 생겨도 실패합니다.
+- `PhoneHttpCoreTest`: 폰 수신 서버의 HTTP 처리(`PhoneHttpCore`)를 127.0.0.1 임의 포트에 띄우고 가짜 `PhoneBackend` 로 돌립니다. 토큰 없는 `/health`, 틀린 토큰·빈 토큰 403, `/clip`, 길이 상한(413)·PNG 아님(415), 알림·통화 명령, `/fetch` 형식 오류(400)·페어링 전(409), 사진 원본 Range(206).
 - `PairUriTest`: 페어링 URI 인코딩/디코딩, 잘못된 주소·코드 거부, 토큰이 든 URI 거부, 빌드 설정에 토큰 주입이 다시 생기지 않는지.
 - `NotifyActionsTest`: 알림 버튼 고르기(최대 3개, 시스템 추천·답장 칸 제외)와 답장 글을 넣을 입력 칸 고르기.
 - `UrlPickTest`: 공유 글에서 http·https 주소 고르기, 다른 스킴 거절.
@@ -352,15 +353,23 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 
 ### E2E (`scripts/e2e.sh`)
 
-임시 HOME·설정(600)·상태·받은 파일 폴더를 만들고 `env -i` 로 시험용 `clipd` 를 띄운 뒤, 폰 앱의 JVM 코드(`MacApi`·`MacClient`·`PairUri`·`FileTransfer`)로 `CrossPlatformE2ETest` 를 돌립니다. 순서는 QR 페어링 → 기기 토큰 `/health` → 클립보드 왕복 → 파일(예전 `POST /file`, 1MB 에서 끊고 이어 보내기) → 맥 → 폰 파일(700000바이트에서 끊고 Range 로 이어 받기) → 클립보드 이미지 → 맥에서 열기 → 알림(버튼·답장 정보 포함)과 `/notify-removed` → `/watch` → 배터리 보고(40%·15%·14%) → 통화 상태(수신 중 → 통화 중 → 끝남) → 틀린 토큰 403 입니다.
+1부는 폰 → 맥 방향입니다. 임시 HOME·설정(600)·상태·받은 파일 폴더를 만들고 `env -i` 로 시험용 `clipd` 를 띄운 뒤, 폰 앱의 JVM 코드(`MacApi`·`MacClient`·`PairUri`·`FileTransfer`)로 `CrossPlatformE2ETest` 를 돌립니다. 순서는 QR 페어링 → 기기 토큰 `/health` → 클립보드 왕복 → 파일(예전 `POST /file`, 1MB 에서 끊고 이어 보내기) → 맥 → 폰 파일(700000바이트에서 끊고 Range 로 이어 받기) → 클립보드 이미지 → 맥에서 열기 → 알림(버튼·답장 정보 포함)과 `/notify-removed` → `/watch` → 배터리 보고(40%·15%·14%) → 통화 상태(수신 중 → 통화 중 → 끝남) → 틀린 토큰 403 입니다.
 
 그다음 스크립트가 맥 쪽을 직접 확인합니다. 가짜 클립보드와 받은 파일을 원본과 `cmp` 하고, `.part` 가 남지 않았는지, 두 번 저장되지 않았는지, 가짜 알림 기록(배터리 "부족" 한 번, 통화 알림 한 번씩), 상대 이름이 `clipd` 로그에 없는지, 페어링 대기 기록이 지워졌는지, Traceback 이 없는지 봅니다. 끝나면 서버를 끄고 임시 폴더를 지웁니다.
 
-`clipd` 가 폰 수신 서버로 보내는 방향(맥 → 폰 클립보드, 알림 답장, 통화 버튼)은 폰 서버가 Android 포그라운드 서비스라 E2E 에 넣지 못했습니다. 이 방향은 위의 표본 테스트로만 확인합니다.
+2부는 맥 → 폰 방향입니다. 폰 수신 서버의 HTTP 처리는 Android 와 떨어진 `PhoneHttpCore` 라서, 스크립트가 이것을 JVM(`PhoneCoreE2ETest`)에서 127.0.0.1 임의 포트로 띄웁니다. 클립보드·「다운로드」·알림·통화 같은 Android 동작은 가짜 `PhoneBackend` 가 임시 폴더에 파일로 남깁니다. 두 번째 시험용 `clipd` 는 `CLIPBRIDGE_PHONE_HOST=127.0.0.1`, `CLIPBRIDGE_TEST_PHONE_PORT=<그 포트>`, 가짜 alerter(`CLIPBRIDGE_ALERTER`, 인자를 보고 바로 답장·첫 버튼·닫기를 냄)로 띄웁니다. 순서는 다음과 같습니다.
+
+1. JVM 폰 서버가 QR 페어링을 하고 응답의 기기 토큰을 저장합니다. 이때부터 `clipd` 와 CLI 는 이 토큰으로 폰에 보내고, 폰 서버는 같은 토큰으로 확인합니다.
+2. 폰 서버가 `clipd` 에 알림 세 건(답장 칸, 버튼 두 개, 둘 다 없음)을 올립니다. `clipd` 가 가짜 alerter 결과를 폰 `/notify/reply`·`/notify/action`·`/notify/dismiss` 로 보내는지 봅니다(버튼은 폰 쪽 번호 2 로 돌아와야 함).
+3. 통화 수신 중을 올리면 `clipd` 가 **받기** 결과를 폰 `/call/action` answer 로, 통화 중을 올리면 **끊기** 를 hang_up 으로 보냅니다.
+4. 스크립트가 `clipd` `POST /push`(본문 없이, 가짜 맥 클립보드를 읽어 폰 `/clip`) → `clip2phone "<글>"` → 폰 `/clip-image` → `file2phone` 을 돌립니다. `file2phone` 때 폰 서버는 첫 `/fetch` 를 700000 바이트에서 끊고 504 를 돌려줍니다. `file2phone` 이 다시 부르면 폰은 `.part` 에서 Range 로 이어 받고 SHA-256 을 확인한 뒤에만 「다운로드」에 넣습니다.
+5. 틀린 토큰으로 폰에 보내면 403 인지 봅니다.
+
+스크립트는 폰 쪽 결과(클립보드 글·PNG, 받은 파일과 원본의 `cmp`, `.part` 가 남지 않았는지, 알림·통화 명령 순서, `/fetch` 가 두 번이었는지)와 답장 글·통화 상대 이름이 `clipd` 로그에 없는지를 확인합니다.
 
 ### 테스트가 변경을 잡는지
 
-기능을 넣을 때 코드를 일부러 틀리게 바꿔 테스트가 실패하는지 보고 되돌렸습니다. 예: `MacApi` 의 Content-Type 을 바꾸면 `ProtocolFixtureTest` 가, `clipd` 의 `unquote_plus` 를 `unquote` 로 바꾸면 `e2e.sh` 가, `transfer.finish` 의 해시 확인을 끄면 `[mac.files.put.bad-hash]` 표본이, `Ring.MAX_SECONDS` 를 300 으로 바꾸면 `phone.ring.post.long` 표본이, 통화 버튼 이름 목록에 **통화** 를 넣으면 `CallsTest` 가 실패했습니다.
+기능을 넣을 때 코드를 일부러 틀리게 바꿔 테스트가 실패하는지 보고 되돌렸습니다. 예: `MacApi` 의 Content-Type 을 바꾸면 `ProtocolFixtureTest` 가, `clipd` 의 `unquote_plus` 를 `unquote` 로 바꾸면 `e2e.sh` 가, `transfer.finish` 의 해시 확인을 끄면 `[mac.files.put.bad-hash]` 표본이, `Ring.MAX_SECONDS` 를 300 으로 바꾸면 `phone.ring.post.long` 표본이, 통화 버튼 이름 목록에 **통화** 를 넣으면 `CallsTest` 가, `PhoneHttpCore` 가 `/fetch` 때마다 `.part` 를 지우게 하면 `e2e.sh` 2부(이어 받지 않음)가 실패했습니다.
 
 ### 실기 확인
 

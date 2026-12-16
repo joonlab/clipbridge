@@ -161,6 +161,22 @@ class ClipdSecurityTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     f(bad)
 
+    def test_test_phone_port_only_in_test_mode_on_loopback(self):
+        """맥→폰 E2E 의 폰 포트(CLIPBRIDGE_TEST_PHONE_PORT)는 시험 모드 + 루프백 폰 주소에서만 받는다."""
+        f = self.clipd.test_phone_port
+        ok = {"CLIPBRIDGE_FAKE_MAC": "1", "CLIPBRIDGE_TEST_LISTEN": "127.0.0.1:0", "CLIPBRIDGE_PHONE_HOST": "127.0.0.1"}
+        self.assertIsNone(f({}))
+        self.assertIsNone(f(ok))
+        self.assertEqual(f({**ok, "CLIPBRIDGE_TEST_PHONE_PORT": "18788"}), 18788)
+        for bad in ({"CLIPBRIDGE_TEST_PHONE_PORT": "18788", "CLIPBRIDGE_PHONE_HOST": "127.0.0.1"},   # 시험 모드 아님
+                    {**ok, "CLIPBRIDGE_TEST_PHONE_PORT": "18788", "CLIPBRIDGE_PHONE_HOST": "100.101.102.103"},
+                    {**ok, "CLIPBRIDGE_TEST_PHONE_PORT": "18788", "CLIPBRIDGE_PHONE_HOST": ""},
+                    {**ok, "CLIPBRIDGE_TEST_PHONE_PORT": "0"},
+                    {**ok, "CLIPBRIDGE_TEST_PHONE_PORT": "x"}):
+            with self.subTest(bad):
+                with self.assertRaises(ValueError):
+                    f(bad)
+
     def test_source_has_no_wildcard_bind(self):
         with open(CLIPD, encoding="utf-8") as f:
             src = f.read()
