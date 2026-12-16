@@ -7,7 +7,7 @@
 > Also included: resumable file transfer with SHA-256 check, "open on Mac" from the share sheet, notification mirroring with reply/actions/dismiss sync, phone battery, media control, find-my-phone ring, photo browsing, answering/declining calls, and read-only SMS search.
 > It also ships wrappers for scrcpy mirroring, using the phone as a second display or webcam, a One UI home-screen folder tool, and a Claude Code skill (`skills/foldphone`).
 
-동작 확인: Galaxy Z Fold8 (Android 17) · macOS 26. 2026년 12월에 넣은 기능(페어링, 알림 답장, 이어받기, 이미지, 맥에서 열기, 배터리, 미디어, 벨, 사진, 통화)은 빌드와 자동 테스트까지만 확인했습니다. 폰에서 확인할 항목은 [docs/VERIFY.md](docs/VERIFY.md) 에 있습니다.
+동작 확인: Galaxy Z Fold8 (Android 17) · macOS 26. 2026년 12월에 넣은 기능(페어링, 알림 답장, 이어받기, 이미지, 맥에서 열기, 배터리, 미디어, 벨, 사진·동영상, 통화)은 빌드와 자동 테스트까지만 확인했습니다. 폰에서 확인할 항목은 [docs/VERIFY.md](docs/VERIFY.md) 에 있습니다.
 
 ## 왜 만들었나
 
@@ -59,7 +59,7 @@
 | 폰 배터리 보기 | `phone-battery` · `phone-battery --short`. 메뉴바에 두려면 아래 "메뉴바에 폰 배터리(SwiftBar)" | 폰 앱이 퍼센트·충전 상태가 바뀔 때 맥에 알립니다. 폰과 연결되지 않으면 맥이 받은 마지막 값을 "N분 전 보고한 값"으로 보여 줍니다. 충전 중이 아닌데 15% 이하로 내려오면 맥 알림이 한 번 뜹니다 |
 | 폰 음악·영상 다루기 | `phone-media`(지금 재생 중인 것) · `phone-media toggle / play / pause / next / prev` · `--app <패키지>` | 폰에서 알림 접근을 허용해야 합니다(알림 미러링과 같은 권한). 재생 중인 앱이 대상이고, 앱을 지정할 수도 있습니다 |
 | 폰 찾기 | `phone-ring`(30초) · `phone-ring -s 60` · `phone-ring stop` · `phone-ring status` | 알람 볼륨을 최대로 올려 울리고 손전등을 깜빡입니다. 5~120초로 맞추고, 끄면 알람 볼륨을 원래 값으로 되돌립니다(울리다 앱이 죽어도 다시 뜰 때 되돌립니다). 폰에서는 알림의 **끄기**나 볼륨 버튼으로 끕니다 |
-| 폰 사진 둘러보기·받기 | `phone-photos albums` · `phone-photos list [앨범id] [--limit N] [--cursor 커서]` · `phone-photos get <사진id>… [-o 폴더]` · `phone-photos thumb <사진id>` | 폰 앱에서 **사진 보기**를 허용해야 합니다. Android 14+ 에서 **선택한 사진만**을 고르면 그 사진만 보입니다. 사진만 다루고 동영상은 다루지 않습니다. 원본 받기가 끊기면 다시 실행할 때 받은 자리부터 이어 받습니다 |
+| 폰 사진·동영상 둘러보기·받기 | `phone-photos albums` · `phone-photos list [앨범id] [--kind photo\|video\|all] [--limit N] [--cursor 커서]` · `phone-photos get <id>… [-o 폴더]` · `phone-photos thumb <id>` | 폰 앱에서 **사진·동영상 보기**를 허용해야 합니다. Android 14+ 에서 **선택한 사진만**을 고르면 고른 것만 보입니다. 목록에 종류(사진·동영상)와 동영상 길이가 나옵니다. 원본 받기가 끊기면 다시 실행할 때 받은 자리부터 이어 받습니다(동영상도 같음) |
 | 전화 받기·거절·끊기 | 전화가 오면 맥 알림에 **받기**·**거절** 버튼이 뜹니다(통화 중에는 **끊기**). 명령으로는 `phone-call status` · `phone-call answer / decline / hangup` | 폰 통화 알림의 버튼을 대신 누르므로 전화 권한이 필요 없고, 알림 접근만 켜면 됩니다. 전화가 오는 중에 맥 알림을 닫으면 거절합니다. 통화 중에 알림을 닫는 것은 아무 일도 하지 않습니다(끊기는 **끊기** 버튼으로만). 삼성 다이얼러에서는 아직 실기로 확인하지 않았습니다(아래 "알려진 한계") |
 | 맥에서 전화 걸기 | `phone-call <번호>` | 폰 앱에서 **전화 걸기**를 허용했으면 폰이 바로 겁니다. 허용하지 않았으면 다이얼러에 번호만 채우고 통화 버튼은 폰에서 누릅니다. 어느 쪽이었는지 명령 결과에 나옵니다 |
 | 문자 읽기 | `phone-sms` · `phone-sms read <번호>` · `phone-sms search <키워드>` | 읽기 전용이 기본. `send` 는 매번 확인을 묻고, 실제 발송은 검증하지 않았습니다 |
@@ -223,7 +223,7 @@ clipbridge-pair            # QR 과 8자리 코드를 보여 주고, 폰에서 �
 | `phone-battery` | `phone-battery` · `--short` · `--json` |
 | `phone-media` | `phone-media` · `toggle` · `play` / `pause` · `next` / `prev` · `--app <패키지>` · `--json` |
 | `phone-ring` | `phone-ring` · `-s 60` · `stop` · `status` |
-| `phone-photos` | `albums` · `list [앨범id] [--limit N] [--cursor 커서]` · `get <사진id>… [-o 폴더]` · `thumb <사진id> [-o 파일]` · `--json` |
+| `phone-photos` | `albums` · `list [앨범id] [--limit N] [--cursor 커서]` · `get <id>… [-o 폴더]` · `thumb <id> [-o 파일]` · `--kind photo\|video\|all`(기본 all) · `--json` |
 | `phone-call` | `phone-call <번호>`(권한이 있으면 바로 걸고, 없으면 다이얼러에 번호만 채움) · `status` · `answer` / `decline` / `hangup` · `--key <key>` · `--json` |
 | `clipbridge-deploy` | 빌드 → adb 설치 → 앱 실행 → 수신 서버 확인 |
 | `phone` · `phone-cam` · `screen2` · `phone-home` · `make-mirror-app` | 미러링·웹캠·보조 모니터·홈 화면 정리(위 "기능" 표) |
@@ -273,7 +273,7 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 | 맥 파일을 아무거나 내주는 것 | `GET /files/<id>` 는 `file2phone` 이 내보낼 목록(outbox)에 올린 파일만, 올린 뒤 바뀌지 않았을 때만 내줍니다(바뀌면 410). 목록은 맥 CLI 로만 만들고 24시간 뒤 지웁니다 | `test_transfer.py` |
 | 깨진 파일·이미지 저장 | 받은 파일은 SHA-256 이 id 와 같을 때만 받은 파일 폴더로 옮기고, 다르면 지운 뒤 422 입니다. 클립보드 이미지는 PNG 서명을 확인하고 10MB 를 넘으면 413 입니다 | `test_transfer.py`, `test_protocol_fixtures.py` |
 | 로그에 내용이 남는 것 | 맥 로그에는 클립보드·알림의 내용 대신 글자 수만 남깁니다. 알림 답장 글, 통화 상대 이름·번호는 남기지 않고, 열어 준 주소는 호스트만 남깁니다. 비밀번호 관리자가 표시한(concealed) 클립보드 항목은 폰으로 보내지 않습니다 | `test_protocol_fixtures.py`, `scripts/e2e.sh`(통화 상대 이름이 로그에 없는지) |
-| 권한 늘리기 | 전화 받기·거절·끊기는 통화 알림의 버튼을 누르는 방식이라 `ANSWER_PHONE_CALLS` 를 받지 않습니다. 전화 권한은 바로 걸기용 `CALL_PHONE` 하나뿐이고, 허용하지 않으면 다이얼러에 번호만 채웁니다. 통화 기록·통화 상태 권한은 받지 않습니다. 사진은 이미지 권한만 받고 동영상 권한은 받지 않습니다 | `CallsTest`, `PhotosTest` |
+| 권한 늘리기 | 전화 받기·거절·끊기는 통화 알림의 버튼을 누르는 방식이라 `ANSWER_PHONE_CALLS` 를 받지 않습니다. 전화 권한은 바로 걸기용 `CALL_PHONE` 하나뿐이고, 허용하지 않으면 다이얼러에 번호만 채웁니다. 통화 기록·통화 상태 권한은 받지 않습니다. 사진·동영상은 읽기 권한(`READ_MEDIA_IMAGES`·`READ_MEDIA_VIDEO`)만 받고 소리 파일 권한은 받지 않습니다 | `CallsTest`, `PhotosTest` |
 | 폰 찾기 벨이 멈추지 않는 것 | 벨은 5~120초로 맞추고, 끝나면 알람 볼륨과 손전등을 되돌립니다. 폰에서는 알림의 **끄기**나 볼륨 버튼으로 끕니다 | `RingTest`, `ProtocolFixtureTest` |
 
 ### 토큰을 가진 쪽이 할 수 있는 일
@@ -281,7 +281,7 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 토큰은 "내 기기"라는 증명이라서, 토큰을 가진 쪽은 아래 일을 할 수 있습니다. 쓰지 않는 기능은 폰 권한을 주지 않으면 같이 막힙니다.
 
 - 맥 `clipd`: 맥 클립보드 읽기·쓰기(`/clip`), 파일·이미지 넣기, 맥 브라우저에서 주소 열기(`/open`), 맥 알림 띄우기(`/notify`, `/call`).
-- 폰 수신 서버: 폰 클립보드 쓰기, 파일 받게 하기(`/fetch`), 문자 읽기·보내기(`/sms`, `READ_SMS`·`SEND_SMS` 권한이 있을 때), 알림에 답장·버튼·닫기·열기(`/notify/*`, 알림 접근이 있을 때), 미디어 조작·벨 울리기, 사진 목록·원본 읽기(**사진 보기** 권한이 있을 때), 전화 받기·거절·끊기(알림 접근이 있을 때), 아무 번호로 전화 걸기(**전화 걸기** 권한이 있을 때, 없으면 다이얼러에 번호만 채움). 전화 걸기는 요금이 나갈 수 있는 동작이라 쓰지 않으면 허용하지 마세요. `phone-sms send` 는 매번 확인을 묻지만, 이 확인은 CLI 에만 있고 `/sms` 를 직접 부르면 묻지 않습니다.
+- 폰 수신 서버: 폰 클립보드 쓰기, 파일 받게 하기(`/fetch`), 문자 읽기·보내기(`/sms`, `READ_SMS`·`SEND_SMS` 권한이 있을 때), 알림에 답장·버튼·닫기·열기(`/notify/*`, 알림 접근이 있을 때), 미디어 조작·벨 울리기, 사진·동영상 목록·원본 읽기(**사진·동영상 보기** 권한이 있을 때), 전화 받기·거절·끊기(알림 접근이 있을 때), 아무 번호로 전화 걸기(**전화 걸기** 권한이 있을 때, 없으면 다이얼러에 번호만 채움). 전화 걸기는 요금이 나갈 수 있는 동작이라 쓰지 않으면 허용하지 마세요. `phone-sms send` 는 매번 확인을 묻지만, 이 확인은 CLI 에만 있고 `/sms` 를 직접 부르면 묻지 않습니다.
 
 ### 알려진 한계
 
@@ -336,14 +336,14 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 폰 쪽(`android/app/src/test/`, JVM):
 
 - `SecurityDefaultsTest`: 소스와 매니페스트를 읽어 0.0.0.0 바인딩 폴백, URL 쿼리 토큰, 권한 보호도 이유도 없는 exported 컴포넌트, 토큰 없는 `/health` 의 상세 응답, `ClipReceiver` exported 가 다시 들어오면 실패합니다. 폰 수신 서버의 HTTP 처리(`core/PhoneHttpCore.kt`·`core/PhoneBackend.kt`)에 `android.*` import 가 생겨도 실패합니다.
-- `PhoneHttpCoreTest`: 폰 수신 서버의 HTTP 처리(`PhoneHttpCore`)를 127.0.0.1 임의 포트에 띄우고 가짜 `PhoneBackend` 로 돌립니다. 토큰 없는 `/health`, 틀린 토큰·빈 토큰 403, `/clip`, 길이 상한(413)·PNG 아님(415), 알림·통화 명령, 알림 열기 응답의 `locked`·`no_intent`, `/fetch` 형식 오류(400)·페어링 전(409), 사진 원본 Range(206).
+- `PhoneHttpCoreTest`: 폰 수신 서버의 HTTP 처리(`PhoneHttpCore`)를 127.0.0.1 임의 포트에 띄우고 가짜 `PhoneBackend` 로 돌립니다. 토큰 없는 `/health`, 틀린 토큰·빈 토큰 403, `/clip`, 길이 상한(413)·PNG 아님(415), 알림·통화 명령, 알림 열기 응답의 `locked`·`no_intent`, `/fetch` 형식 오류(400)·페어링 전(409), 사진·동영상을 섞은 쪽 나누기와 `kind` 거르기, 동영상 권한이 없을 때, 사진·동영상 원본 Range(206), `/call/dial` 의 바로 걸기·다이얼러 폴백.
 - `PairUriTest`: 페어링 URI 인코딩/디코딩, 잘못된 주소·코드 거부, 토큰이 든 URI 거부, 빌드 설정에 토큰 주입이 다시 생기지 않는지.
 - `NotifyActionsTest`: 알림 버튼 고르기(최대 3개, 시스템 추천·답장 칸 제외)와 답장 글을 넣을 입력 칸 고르기.
 - `ReplyEchoTest`: 맥에서 답장한 직후 같은 알림 갱신 중 내 답장이 반영된 것(마지막 메시지가 나, 답장 기록, 같은 내용)만 거르고, 상대의 새 메시지는 바로 보내는지.
 - `UrlPickTest`: 공유 글에서 http·https 주소 고르기, 다른 스킴 거절.
 - `UploadSourceTest`: 폰 → 맥 파일의 SHA-256. 평소에는 원본을 두 번만 열고, 두 번째 열기 실패·길이 다름·보내는 중 내용 바뀜(맥 422)·짧아짐이면 캐시로 복사해 다시 보내고, 보낸 뒤(실패해도) 복사본을 지우는지. 맥은 `/files` 만 흉내 내는 127.0.0.1 서버입니다.
 - `BatteryTest`·`MediaTest`·`RingTest`: 배터리를 맥에 보낼지(온도만 바뀌면 보내지 않음, 30분마다, 실패 뒤 60초 쉼), 미디어 대상 고르기·toggle·이전 곡 되감기·실패 코드, 벨 시간 5~120초·울리는 중 다시 시작하면 끝날 시각만 늦추기·두 번 끄지 않기, 끝날 때 볼륨·손전등을 되돌리는 코드가 남아 있는지, 원래 볼륨 저장·복원·삭제(울리다 죽은 뒤 다시 뜰 때 복원, 남은 값이 지금 최대 볼륨보다 우선, 되돌리기 실패 시 남겨 둠).
-- `PhotosTest`·`CallsTest`: 사진 권한 범위, 경로·커서·limit 검사, 같은 초에 들어온 사진을 건너뛰지 않는 쪽 나누기, 썸네일 크기, Range. 다이얼러 버튼 이름 → 받기·거절·끊기 규칙(**메시지로 거절**·**스피커** 같은 이름을 잘못 잡지 않는지 포함), 통화 상태 판정, 번호 규칙, 걸기 방식(권한이 있으면 바로 걸기, 없으면 다이얼러), 매니페스트의 전화 권한이 `CALL_PHONE` 하나뿐인지.
+- `PhotosTest`·`CallsTest`: 사진·동영상 권한 범위(동영상만 허용·선택한 항목만 포함), 경로·종류·커서·limit 검사, 사진 모음과 동영상 모음을 합칠 때의 순서, 같은 폴더의 사진·동영상을 한 앨범으로 세기, 같은 초에 들어온 항목을 건너뛰지 않는 쪽 나누기, 썸네일 크기, Range. 다이얼러 버튼 이름 → 받기·거절·끊기 규칙(**메시지로 거절**·**스피커** 같은 이름을 잘못 잡지 않는지 포함), 통화 상태 판정, 번호 규칙, 걸기 방식(권한이 있으면 바로 걸기, 없으면 다이얼러), 매니페스트의 전화 권한이 `CALL_PHONE` 하나뿐인지.
 
 ### 프로토콜 표본(fixtures)
 

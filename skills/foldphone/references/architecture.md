@@ -56,7 +56,7 @@
 | `GET /battery` | 지금 배터리(퍼센트·충전·연결 방식·온도). 앱의 `BatteryWatch` 는 바뀔 때 맥 `POST /battery` 로도 보낸다 |
 | `GET·POST /media` | 활성 미디어 세션(알림 접근 필요) / 재생·일시정지·toggle·다음·이전(`MediaRemote`) |
 | `GET·POST /ring` | 폰 찾기 상태 / 시작·끄기. 알람 볼륨 최대·손전등 깜빡임, 5~120초, 끄면 볼륨 복원(`Ringer`) |
-| `GET /photos/albums` · `GET /photos?album=&cursor=&limit=` · `GET /photos/<id>/thumb` · `GET /photos/<id>` | 사진 앨범·쪽(최근 것부터, 커서)·썸네일(256px JPEG)·원본(Range 이어 받기). 사진 권한만(READ_MEDIA_IMAGES, 14+ 는 **선택한 사진만** 가능) |
+| `GET /photos/albums` · `GET /photos?album=&kind=&cursor=&limit=` · `GET /photos/<id>/thumb` · `GET /photos/<id>` | 사진·동영상 앨범·쪽(최근 것부터, 커서, `kind=photo\|video\|all`)·썸네일(256px JPEG)·원본(Range 이어 받기). 읽기 권한 READ_MEDIA_IMAGES·READ_MEDIA_VIDEO(14+ 는 **선택한 사진만** 가능) |
 | `GET /call` · `POST /call/action` · `POST /call/dial` | 지금 통화 / 통화 알림의 받기·거절·끊기 PendingIntent 발사(`CallWatch`, 알림 접근 필요) / 다이얼러에 번호 채우기(ACTION_DIAL, 전화 권한 없음) |
 | `POST /notify/reply` · `/notify/action` · `/notify/dismiss` · `/notify/open` | 맥 알림에서 한 답장·버튼·닫기·본문 누르기 → 폰 알림(RemoteInput·PendingIntent·cancelNotification·contentIntent) |
 | `GET /health` | 토큰 없이는 `{"ok":true}` 만. 토큰이 맞으면 기기명 · 바인딩 · **권한 3종 상태** |

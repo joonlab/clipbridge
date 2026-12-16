@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# phone-photos — 폰 사진을 맥에서 둘러보고 원본을 받는다.
+# phone-photos — 폰 사진·동영상을 맥에서 둘러보고 원본을 받는다.
 #
-#   phone-photos albums                          앨범 목록(id·장수·이름)
-#   phone-photos list [앨범id] [--limit N]        최근 사진부터 N장(기본 50, 최대 200). 앨범을 빼면 모든 사진
+#   phone-photos albums [--kind K]               앨범 목록(id·개수·이름)
+#   phone-photos list [앨범id] [--limit N]        최근 것부터 N개(기본 50, 최대 200). 앨범을 빼면 전체
 #   phone-photos list [앨범id] --cursor <커서>     다음 쪽(list 출력 마지막 줄의 «다음:» 값)
-#   phone-photos get <사진id>... [-o 폴더]        원본을 받는다(기본 CLIPBRIDGE_INBOX). 끊기면 다시 실행해 이어 받는다
-#   phone-photos thumb <사진id> [-o 파일]          썸네일(긴 변 256px JPEG)
+#   phone-photos get <id>... [-o 폴더]            원본을 받는다(기본 CLIPBRIDGE_INBOX). 끊기면 다시 실행해 이어 받는다
+#   phone-photos thumb <id> [-o 파일]             썸네일(긴 변 256px JPEG, 동영상은 대표 장면)
+#   --kind photo|video|all                        albums·list 에서 종류를 고른다(기본 all = 사진과 동영상)
 #   --json                                        albums·list 의 JSON 그대로
 #
-# 폰에서 ClipBridge 의 «사진 보기» 권한이 있어야 한다. Android 14+ 에서 «선택한 사진만»을 고르면 그 사진만 보인다.
+# 폰에서 ClipBridge 의 «사진·동영상 보기» 권한이 있어야 한다. Android 14+ 에서 «선택한 사진만»을 고르면 고른 것만 보인다.
 set -uo pipefail
 CB_DIR="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
 . "$CB_DIR/clipbridge-env.sh"
@@ -18,16 +19,17 @@ die() { printf '%s\n' "$1" >&2; exit "${2:-1}"; }
 CMD="${1:-}"; [ $# -gt 0 ] && shift
 case "$CMD" in
   albums|list|get|thumb) ;;
-  -h|--help|"") sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; [ -n "$CMD" ]; exit $? ;;
+  -h|--help|"") sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; [ -n "$CMD" ]; exit $? ;;
   *) die "모르는 명령: $CMD (albums|list|get|thumb)" 2 ;;
 esac
 
-JSON=0; LIMIT=50; CURSOR=""; OUT=""; ARGS=()
+JSON=0; LIMIT=50; CURSOR=""; OUT=""; KIND="all"; ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --json) JSON=1 ;;
     --limit) [ $# -ge 2 ] || die "--limit 뒤에 숫자" 2; LIMIT="$2"; shift ;;
     --cursor) [ $# -ge 2 ] || die "--cursor 뒤에 커서" 2; CURSOR="$2"; shift ;;
+    --kind) [ $# -ge 2 ] || die "--kind 뒤에 photo|video|all" 2; KIND="$2"; shift ;;
     -o|--out) [ $# -ge 2 ] || die "-o 뒤에 경로" 2; OUT="$2"; shift ;;
     *) ARGS+=("$1") ;;
   esac
@@ -41,17 +43,18 @@ BASE="http://$PHONE:$PHONE_PORT"
 
 case "$CMD" in
   albums)
-    resp=$(curl -s -m 15 -H @<(tok) "$BASE/photos/albums") || die "폰에 못 닿는다"
+    path=$(python3 "$X" albums-path "$KIND") || exit 2
+    resp=$(curl -s -m 15 -H @<(tok) "$BASE$path") || die "폰에 못 닿는다"
     [ "$JSON" -eq 1 ] && { printf '%s\n' "$resp"; exit 0; }
     printf '%s' "$resp" | python3 "$X" albums ;;
   list)
     [ ${#ARGS[@]} -le 1 ] || die "앨범은 하나만" 2
-    path=$(python3 "$X" list-path "${ARGS[0]:-all}" "$LIMIT" ${CURSOR:+"$CURSOR"}) || exit 2
+    path=$(python3 "$X" list-path "${ARGS[0]:-all}" "$LIMIT" "$CURSOR" "$KIND") || exit 2
     resp=$(curl -s -m 15 -H @<(tok) "$BASE$path") || die "폰에 못 닿는다"
     [ "$JSON" -eq 1 ] && { printf '%s\n' "$resp"; exit 0; }
     printf '%s' "$resp" | python3 "$X" list ;;
   get)
-    [ ${#ARGS[@]} -ge 1 ] || die "사진 id 를 줄 것(phone-photos list 의 첫 칸)" 2
+    [ ${#ARGS[@]} -ge 1 ] || die "사진·동영상 id 를 줄 것(phone-photos list 의 첫 칸)" 2
     OUT="${OUT:-${CLIPBRIDGE_INBOX:-$HOME/ClipBridge-inbox}}"
     # 토큰은 stdin 으로 넘긴다(명령 인자에 싣지 않는다)
     printf '%s\n' "$PHONE_TOKEN" | python3 "$X" get --host "$PHONE" --port "$PHONE_PORT" --out "$OUT" "${ARGS[@]}" ;;

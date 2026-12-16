@@ -239,10 +239,15 @@ object PhoneApi {
 
     // ── 사진(GET /photos…) ────────────────────────────────────────────────
 
-    /** GET /photos/albums. access 가 none 이면 albums 는 빈 배열이다 */
-    fun photoAlbums(access: Photos.Access, albums: List<PhotoAlbum>): String = JSONObject()
+    /** 읽을 수 있는 종류를 Kind 순서대로(photo, video) */
+    private fun readableJson(readable: Set<Photos.Kind>) =
+        JSONArray().also { a -> Photos.Kind.values().filter { it in readable }.forEach { a.put(it.wire) } }
+
+    /** GET /photos/albums. access 가 none 이면 albums 는 빈 배열이다. readable 은 지금 권한으로 읽을 수 있는 종류 */
+    fun photoAlbums(access: Photos.Access, readable: Set<Photos.Kind>, albums: List<PhotoAlbum>): String = JSONObject()
         .put("ok", true)
         .put("access", access.wire)
+        .put("readable", readableJson(readable))
         .put("albums", JSONArray().also { a ->
             albums.forEach {
                 a.put(JSONObject().put("id", it.id).put("name", it.name).put("count", it.count)
@@ -251,14 +256,16 @@ object PhoneApi {
         })
         .toString()
 
-    /** GET /photos?album=&cursor=&limit= 한 쪽. next 가 null 이면 끝 */
-    fun photoPage(access: Photos.Access, items: List<PhotoItem>, next: String?): String = JSONObject()
+    /** GET /photos?album=&kind=&cursor=&limit= 한 쪽. next 가 null 이면 끝. kind 는 photo·video, duration_ms 는 동영상 길이 */
+    fun photoPage(access: Photos.Access, readable: Set<Photos.Kind>, items: List<PhotoItem>, next: String?): String = JSONObject()
         .put("ok", true)
         .put("access", access.wire)
+        .put("readable", readableJson(readable))
         .put("items", JSONArray().also { a ->
             items.forEach {
-                a.put(JSONObject().put("id", it.id).put("name", it.name).put("mime", it.mime)
-                    .put("taken_ms", it.takenMs).put("size", it.size).put("width", it.width).put("height", it.height))
+                a.put(JSONObject().put("id", it.id).put("kind", it.kind.wire).put("name", it.name).put("mime", it.mime)
+                    .put("taken_ms", it.takenMs).put("size", it.size).put("width", it.width).put("height", it.height)
+                    .put("duration_ms", it.durationMs ?: JSONObject.NULL))
             }
         })
         .put("next", next ?: JSONObject.NULL)

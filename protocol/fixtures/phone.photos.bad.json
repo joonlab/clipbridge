@@ -1,6 +1,6 @@
 {
   "id": "phone.photos.bad",
-  "about": "limit 은 1~200. 범위를 벗어나거나 커서·앨범 형식이 틀리면 400",
+  "about": "limit 은 1~200, kind 는 photo·video·all. 범위를 벗어나거나 커서·앨범·종류 형식이 틀리면 400",
   "server": "phone",
   "client": "mac-cli",
   "request": {

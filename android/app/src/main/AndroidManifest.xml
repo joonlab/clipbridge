@@ -17,9 +17,10 @@
     <!-- 읽기 전용 조회 (맥에서 문자 검색·확인) -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- 맥에서 폰 사진을 둘러본다(cli/phone-photos, 런타임 승인 필요). 사진만 읽고 동영상 권한은 받지 않는다.
-         Android 14+ 에서 «선택한 사진만»을 고르면 VISUAL_USER_SELECTED 로 고른 사진만 보인다 -->
+    <!-- 맥에서 폰 사진·동영상을 둘러본다(cli/phone-photos, 런타임 승인 필요). 읽기만 하고 소리 파일 권한은 받지 않는다.
+         Android 14+ 에서 «선택한 사진만»을 고르면 VISUAL_USER_SELECTED 로 고른 사진·동영상만 보인다 -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- 통화: 받기·거절·끊기는 통화 알림의 PendingIntent 를 쓴다(알림 접근, 전화 권한 없음).

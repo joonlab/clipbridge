@@ -111,8 +111,8 @@ QR 에는 맥 주소·포트·일회용 코드만 담습니다. 기기 토큰은
 | `POST /media` | `cli/phone-media` | JSON `{"action":"play"\|"pause"\|"toggle"\|"next"\|"previous","package":<생략 가능>}` | `{"ok":true,"package":"<보낸 앱>","action":"<실제로 보낸 동작>"}` | `phone.media.*` |
 | `GET /ring` | `cli/phone-ring status` | | `{"ok":true,"ringing":<울리는 중>,"seconds":<남은 초>}` | `phone.ring.get` |
 | `POST /ring` | `cli/phone-ring` | JSON `{"action":"start","seconds":<생략 가능>}` 또는 `{"action":"stop"}` | `{"ok":true,"ringing":…,"seconds":<남은 초, 끄면 0>}` | `phone.ring.*` |
-| `GET /photos/albums` | `cli/phone-photos albums` | | `{"ok":true,"access":"full"\|"partial"\|"none","albums":[{"id","name","count","cover"}]}`. 12절 | `phone.photos.albums` |
-| `GET /photos?album=&cursor=&limit=` | `cli/phone-photos list` | `album` 은 `all`(기본) 또는 앨범 id, `limit` 1~200(기본 50), `cursor` 는 앞 쪽의 `next` | `{"ok":true,"access","items":[{"id","name","mime","taken_ms","size","width","height"}],"next":<커서 또는 null>}` | `phone.photos.list*`, `phone.photos.bad` |
+| `GET /photos/albums[?kind=]` | `cli/phone-photos albums` | `kind` 는 `photo`·`video`·`all`(빼면 all) | `{"ok":true,"access":"full"\|"partial"\|"none","readable":["photo","video"],"albums":[{"id","name","count","cover"}]}`. 12절 | `phone.photos.albums` |
+| `GET /photos?album=&kind=&cursor=&limit=` | `cli/phone-photos list` | `album` 은 `all`(기본) 또는 앨범 id, `kind` 는 `photo`·`video`·`all`(빼면 all), `limit` 1~200(기본 50), `cursor` 는 앞 쪽의 `next` | `{"ok":true,"access","readable","items":[{"id","kind","name","mime","taken_ms","size","width","height","duration_ms"}],"next":<커서 또는 null>}` | `phone.photos.list*`, `phone.photos.bad` |
 | `GET /photos/<id>/thumb` | `cli/phone-photos thumb` | | 본문 = JPEG(긴 변 256px), `Content-Type: image/jpeg` | `phone.photos.thumb` |
 | `GET /photos/<id>` | `cli/phone-photos get` | `Range: bytes=<시작>-` 이면 이어 받기 | 본문 = 원본 바이트(200, Range 면 206 과 `Content-Range`), `X-Filename`(URLEncoder), `Accept-Ranges: bytes` | `phone.photos.original*`, `phone.photos.gone` |
 | `GET /call` | `cli/phone-call status` | | `{"ok":true,"access":<알림 접근이 있나>,"calls":[{"key","pkg","state","name","number","actions"}]}` | `phone.call.get` |
@@ -123,7 +123,7 @@ QR 에는 맥 주소·포트·일회용 코드만 담습니다. 기기 토큰은
 - `/notify/open` 의 `ok:true` 는 폰이 `contentIntent` 를 보냈다는 뜻이고 화면이 열렸다는 보장은 아닙니다. `locked:true` 면 폰 잠금을 풀어야 보이거나 기기에 따라 열리지 않습니다. `direct:false` 면(**다른 앱 위에 표시** 미허용) Android 가 뒤에서 화면을 띄우는 것을 막을 수 있습니다. 두 경우 `clipd` 는 맥에 안내 알림을 한 줄 띄웁니다. 맥 알림이 시간이 지나 사라진 것(alerter `timeout`)은 폰에 보내지 않습니다.
 - 맥 알림 명령(아래 표)이 실패하면 `{"ok":false,"error":"…"}` 입니다. `gone` 404(폰에 그 알림이 없음), `no_listener` 503(알림 접근이 꺼져 있음), `no_reply`·`bad_index`·`empty`·`no_intent` 422(답장 칸이 없음, 누를 수 없는 버튼, 빈 답장, 눌러서 열 화면이 없는 알림), `bad request` 400(본문 형식이 틀림), `failed` 500.
 - `/media` 가 실패하면 `no_access` 503(알림 접근이 꺼져 있음), `no_session` 404(재생 앱이 없거나 지정한 앱의 세션이 없음), `unsupported` 422(그 앱이 다음·이전을 지원하지 않음), `bad request` 400(모르는 action, package 가 문자열이 아님). `/ring` 은 seconds 가 정수가 아니거나 action 을 모르면 400 `bad request` 입니다.
-- `/photos…` 가 실패하면 `bad request` 400(경로·앨범·커서·limit 형식), `no_access` 503(썸네일·원본을 부를 때 사진 권한이 없음. 목록은 200 과 `access:"none"`, 빈 배열), `gone` 404(없는 사진이거나 **선택한 사진만**에서 빠진 사진), `bad range` 416(Range 시작이 파일 크기 이상) 입니다.
+- `/photos…` 가 실패하면 `bad request` 400(경로·앨범·종류·커서·limit 형식), `no_access` 503(썸네일·원본을 부를 때 사진·동영상 권한이 없음. 목록은 200 과 `access:"none"`, 빈 배열), `gone` 404(없는 항목이거나 **선택한 사진만**에서 빠진 항목, 동영상 권한이 없을 때의 동영상), `bad range` 416(Range 시작이 파일 크기 이상) 입니다.
 - `/call/action` 이 실패하면 `gone` 404(그 통화 알림이 이미 없음), `unsupported` 422(그 알림에 해당 동작이 없음), `no_listener` 503(알림 접근이 꺼져 있음), `bad request` 400 입니다. `/call/dial` 은 번호 규칙(12절)에 맞지 않으면 400 `bad number` 입니다.
 - `/clip`·`/open`·`/sms`·`/fetch`·`/media`·`/ring`·`/call/action`·`/call/dial` 본문은 1~256KB, `/clip-image` 는 1바이트~10MB, `/file` 은 1바이트~2GB 입니다. 벗어나면 `413 {"ok":false,"error":"bad length"}`.
 - `/clip-image` 가 PNG 가 아니면 415 `not png`. `/fetch` 본문의 id 가 hex 64자가 아니거나 크기·이름이 틀리면 400 `bad request`, 맥이 파일을 내주지 않으면(404·410·해시 불일치) 502, 맥에 연결하지 못하면 504(받은 만큼은 남아 다음 `/fetch` 가 이어 받는다), 페어링 전이면 409 `not paired`.
@@ -273,14 +273,15 @@ android/gradlew -p android :app:testDebugUnitTest
 
 ## 12. 사진·통화
 
-### 12-1. 사진
+### 12-1. 사진·동영상
 
-- 폰 앱은 MediaStore 의 이미지만 읽습니다(`PhotoLibrary`). 동영상은 `READ_MEDIA_VIDEO` 권한이 더 필요해서 다루지 않습니다.
-- 권한: Android 13+ 는 `READ_MEDIA_IMAGES`, Android 14+ 에서 사용자가 **선택한 사진만**을 고르면 `READ_MEDIA_VISUAL_USER_SELECTED` 만 허용되고 MediaStore 가 고른 사진만 돌려줍니다. Android 12 이하는 `READ_EXTERNAL_STORAGE`(매니페스트에서 `maxSdkVersion=32`). 응답의 `access` 는 각각 `full`·`partial`·`none` 입니다(`extras/Photos.kt` 의 `access`).
-- 앨범: 맨 앞은 `{"id":"all","name":"모든 사진"}`, 그다음은 사진이 최근에 들어온 앨범 순입니다. `id` 는 MediaStore `BUCKET_ID`(음수일 수 있음), `cover` 는 그 앨범의 가장 최근 사진 id 입니다.
+- 폰 앱은 MediaStore 의 이미지(`Images`)와 동영상(`Video`)을 읽습니다(`PhotoLibrary`). 두 모음을 같은 조건(앨범·커서·`limit`)으로 따로 조회해 `Photos.merge` 로 합칩니다. 두 모음의 `_id` 는 MediaStore 파일 표 하나에서 나와 겹치지 않으므로 id·커서는 사진과 동영상에 같이 씁니다.
+- 종류: 요청의 `kind` 가 `photo` 면 사진만, `video` 면 동영상만, `all` 이거나 빠지면 둘 다입니다. 항목의 `kind` 는 `photo`·`video`, `duration_ms` 는 동영상 길이(ms, 사진이거나 모르면 `null`)입니다. 맥 CLI 는 `--kind all` 일 때 `kind` 를 쿼리에 넣지 않습니다(이 기능 전의 앱은 모르는 쿼리 키를 400 으로 거절하므로).
+- 권한: Android 13+ 는 `READ_MEDIA_IMAGES`(사진)와 `READ_MEDIA_VIDEO`(동영상)를 함께 묻습니다. Android 14+ 에서 사용자가 **선택한 사진만**을 고르면 `READ_MEDIA_VISUAL_USER_SELECTED` 만 허용되고 MediaStore 가 고른 사진·동영상만 돌려줍니다. Android 12 이하는 `READ_EXTERNAL_STORAGE`(매니페스트에서 `maxSdkVersion=32`)로 둘 다 읽습니다. 응답의 `access` 는 각각 `full`·`partial`·`none`(`extras/Photos.kt` 의 `access`), `readable` 은 지금 권한으로 읽을 수 있는 종류입니다(`Photos.readable`). 사진 권한만 있고 동영상 권한이 없으면 `readable` 은 `["photo"]` 이고 동영상은 목록에 나오지 않습니다.
+- 앨범: 맨 앞은 `{"id":"all"}` 이고 이름은 고른 종류에 따라 **모든 사진·동영상**·**모든 사진**·**모든 동영상**입니다. 그다음은 항목이 최근에 들어온 앨범 순입니다. 같은 폴더의 사진과 동영상은 `BUCKET_ID` 가 같아 한 앨범으로 셉니다. `id` 는 MediaStore `BUCKET_ID`(음수일 수 있음), `cover` 는 그 앨범의 가장 최근 항목 id 입니다.
 - 쪽 나누기: 정렬은 `date_added DESC, _id DESC` 입니다. `limit` 개를 꽉 채운 쪽에는 `next` 가 오고, 값은 그 쪽 마지막 사진의 "DATE_ADDED 초.id" 입니다. 다음 쪽은 `(date_added < 초) OR (date_added = 초 AND _id < id)` 로 고르므로 같은 초에 들어온 사진을 건너뛰지 않습니다. 덜 찬 쪽이 마지막이고 `next` 는 `null` 입니다.
 - `taken_ms` 는 찍은 시각(DATE_TAKEN, ms)이고 없으면 추가된 시각입니다.
-- 원본은 MediaStore 에서 바로 흘려 보냅니다. `Range: bytes=<시작>-` 만 받고, 다른 꼴(끝을 정한 범위 등)이면 처음부터 통째로 줍니다. 맥 CLI 는 받는 동안 `.phone-photo-<id>.part` 에 쓰고, 끊긴 뒤 다시 실행하면 그 크기를 Range 로 보내 이어 받습니다. 다 받으면 `X-Filename` 을 풀어 받은 폴더에 같은 이름이 있으면 번호를 붙여 둡니다. 416 이면 `.part` 를 지우고 처음부터 한 번 다시 받습니다.
+- 썸네일은 동영상이면 대표 장면입니다(`ContentResolver.loadThumbnail`). 원본은 사진과 동영상이 같은 경로(`GET /photos/<id>`)이고 MediaStore 에서 바로 흘려 보냅니다. `Range: bytes=<시작>-` 만 받고, 다른 꼴(끝을 정한 범위 등)이면 처음부터 통째로 줍니다. 맥 CLI 는 받는 동안 `.phone-photo-<id>.part` 에 쓰고, 끊긴 뒤 다시 실행하면 그 크기를 Range 로 보내 이어 받습니다. 다 받으면 `X-Filename` 을 풀어 받은 폴더에 같은 이름이 있으면 번호를 붙여 둡니다. 416 이면 `.part` 를 지우고 처음부터 한 번 다시 받습니다.
 - 구조는 Unison(MIT) 의 PhotoLibrary·PhotosBridge 를 참고했습니다(NOTICE). Unison 은 맥에 변화 알림(`photos.changed`)을 밀어 보내지만, ClipBridge 는 맥이 물을 때만 읽습니다.
 
 ### 12-2. 통화

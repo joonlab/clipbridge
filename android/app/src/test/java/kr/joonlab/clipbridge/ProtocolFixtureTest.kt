@@ -314,16 +314,20 @@ class ProtocolFixtureTest {
         },
         // 사진
         "phone.photos.albums" to { fx ->
-            assertEquals(Photos.Route.Albums, Photos.route(fx.req().getString("path")))
+            val route = Photos.route(fx.req().getString("path")) as Photos.Route.Albums
             val arr = fx.resJson().getJSONArray("albums")
             val albums = (0 until arr.length()).map { arr.getJSONObject(it).let { a ->
                 PhotoAlbum(a.getString("id"), a.getString("name"), a.getInt("count"), if (a.isNull("cover")) null else a.getString("cover")) } }
-            assertEquals(Photos.ALL, albums[0].id); assertEquals(Photos.ALL_NAME, albums[0].name)
+            assertEquals(Photos.ALL, albums[0].id); assertEquals(Photos.allName(route.kinds), albums[0].name)
             assertTrue(albums.all { Photos.validAlbum(it.id) })
-            assertReply(fx, PhoneApi.photoAlbums(Photos.Access.FULL, albums))
+            assertReply(fx, PhoneApi.photoAlbums(Photos.Access.FULL, readableOf(fx.resJson()), albums))
         },
         "phone.photos.list" to { fx -> photoPageCase(fx) },
         "phone.photos.list.next" to { fx -> photoPageCase(fx) },
+        "phone.photos.list.video" to { fx ->
+            photoPageCase(fx)
+            assertEquals(setOf(Photos.Kind.VIDEO), (Photos.route(fx.req().getString("path")) as Photos.Route.Page).kinds)
+        },
         "phone.photos.bad" to { fx ->
             assertNull(Photos.route(fx.req().getString("path")))
             assertEquals(fx.getJSONObject("response").getInt("status"), Photos.status("bad request"))
@@ -492,7 +496,11 @@ class ProtocolFixtureTest {
     }
 
     private fun photoItemOf(j: JSONObject, addedSec: Long) = PhotoItem(j.getString("id"), j.getString("name"),
-        j.getString("mime"), j.getLong("taken_ms"), j.getLong("size"), j.getInt("width"), j.getInt("height"), addedSec)
+        j.getString("mime"), j.getLong("taken_ms"), j.getLong("size"), j.getInt("width"), j.getInt("height"), addedSec,
+        Photos.Kind.of(j.getString("kind"))!!, if (j.isNull("duration_ms")) null else j.getLong("duration_ms"))
+
+    private fun readableOf(res: JSONObject): Set<Photos.Kind> =
+        res.getJSONArray("readable").let { a -> (0 until a.length()).map { Photos.Kind.of(a.getString(it))!! }.toSet() }
 
     /** GET /photos 쪽: 경로를 Photos.route 로 읽고, 같은 항목으로 PhoneApi 가 만든 응답(next 포함)이 표본과 같은지 */
     private fun photoPageCase(fx: JSONObject) {
@@ -502,7 +510,9 @@ class ProtocolFixtureTest {
         val added = fx.getJSONObject("effect").getJSONArray("added_sec")
         val items = (0 until arr.length()).map { photoItemOf(arr.getJSONObject(it), added.getLong(it)) }
         val access = Photos.Access.values().first { it.wire == res.getString("access") }
-        assertReply(fx, PhoneApi.photoPage(access, items, Photos.nextCursor(items, r.limit)))
+        assertTrue("쪽의 항목은 요청한 종류만", items.all { it.kind in r.kinds })
+        assertEquals("앱이 종류별로 읽어 합친 순서와 같다", Photos.merge(r.kinds.map { k -> items.filter { it.kind == k } }, r.limit), items)
+        assertReply(fx, PhoneApi.photoPage(access, readableOf(res), items, Photos.nextCursor(items, r.limit)))
         if (!res.isNull("next")) {
             // 표본의 next 로 다음 쪽을 부르면 커서가 그대로 읽혀야 한다
             val next = Photos.route("/photos?album=${r.album}&cursor=${res.getString("next")}&limit=${r.limit}") as Photos.Route.Page

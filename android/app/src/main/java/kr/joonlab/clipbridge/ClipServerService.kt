@@ -257,9 +257,10 @@ class ClipServerService : Service() {
         override fun smsQuery(limit: Int, q: String?, with: String?) = SmsReader.query(ctx, limit, q, with)
         override fun smsSend(to: String, text: String) = SmsSender.send(ctx, to, text)
         override fun photoAccess() = PhotoLibrary.access(ctx)
-        override fun photoAlbums() = PhotoLibrary.albums(ctx)
-        override fun photoPage(album: String, cursor: Photos.Cursor?, limit: Int) =
-            PhotoLibrary.page(ctx, album, cursor, limit)
+        override fun photoReadable() = PhotoLibrary.readable(ctx)
+        override fun photoAlbums(kinds: Set<Photos.Kind>) = PhotoLibrary.albums(ctx, kinds)
+        override fun photoPage(album: String, cursor: Photos.Cursor?, limit: Int, kinds: Set<Photos.Kind>) =
+            PhotoLibrary.page(ctx, album, cursor, limit, kinds)
         override fun photoThumbnail(id: String) = PhotoLibrary.thumbnail(ctx, id)
         override fun photoOriginal(id: String) =
             PhotoLibrary.original(ctx, id)?.let { PhotoOriginal(it.name, it.mime, it.size, it.open) }

@@ -2,6 +2,8 @@ package kr.joonlab.clipbridge
 
 import kr.joonlab.clipbridge.core.PhoneHttpCore
 import kr.joonlab.clipbridge.extras.Calls
+import kr.joonlab.clipbridge.extras.PhotoItem
+import kr.joonlab.clipbridge.extras.Photos
 import kr.joonlab.clipbridge.wire.MacApi
 import kr.joonlab.clipbridge.wire.MacClient
 import kr.joonlab.clipbridge.wire.PhoneApi
@@ -153,6 +155,52 @@ class PhoneHttpCoreTest {
         val r = post("/fetch", """{"id":"$id","name":"a.bin","size":3}""")
         assertEquals(409, r.status)
         assertEquals("not paired", JSONObject(r.body).getString("error"))
+    }
+
+    @Test fun photosMixVideosAndFilterByKind() {
+        fun item(id: Long, added: Long, kind: Photos.Kind) = PhotoItem("$id",
+            if (kind == Photos.Kind.VIDEO) "v$id.mp4" else "p$id.jpg",
+            if (kind == Photos.Kind.VIDEO) "video/mp4" else "image/jpeg", added * 1000, 10, 1920, 1080, added, kind,
+            if (kind == Photos.Kind.VIDEO) 12_500L else null)
+        backend.photos["1"] = ByteArray(1)
+        backend.photoItems += listOf(item(43, 110, Photos.Kind.VIDEO), item(42, 100, Photos.Kind.PHOTO),
+            item(41, 100, Photos.Kind.VIDEO), item(40, 90, Photos.Kind.PHOTO))
+        fun page(q: String): JSONObject = JSONObject(get("/photos?$q").body)
+        fun ids(j: JSONObject) = j.getJSONArray("items").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("id") } }
+
+        // 기본(kind 없음)은 사진·동영상을 섞어 최근 순. 같은 초(100)면 id 가 큰 쪽이 먼저
+        val first = page("album=all&limit=2")
+        assertEquals(listOf("43", "42"), ids(first))
+        assertEquals("100.42", first.getString("next"))
+        val v = first.getJSONArray("items").getJSONObject(0)
+        assertEquals("video", v.getString("kind")); assertEquals(12_500L, v.getLong("duration_ms"))
+        assertTrue(first.getJSONArray("items").getJSONObject(1).isNull("duration_ms"))
+        assertEquals(listOf("photo", "video"), first.getJSONArray("readable").let { a -> (0 until a.length()).map { a.getString(it) } })
+        // 다음 쪽: 같은 초에 들어온 동영상 41 을 건너뛰지 않는다
+        assertEquals(listOf("41", "40"), ids(page("album=all&cursor=100.42&limit=2")))
+        assertEquals(listOf("43", "41"), ids(page("album=all&kind=video&limit=5")))
+        assertEquals(listOf("42", "40"), ids(page("album=all&kind=photo&limit=5")))
+        assertEquals(400, get("/photos?kind=audio").status)
+        // 동영상 권한이 없으면 동영상은 빠지고 readable 에도 없다
+        backend.readable = setOf(Photos.Kind.PHOTO)
+        val photosOnly = page("album=all&limit=5")
+        assertEquals(listOf("42", "40"), ids(photosOnly))
+        assertEquals(1, photosOnly.getJSONArray("readable").length())
+        val albums = JSONObject(get("/photos/albums?kind=video").body).getJSONArray("albums")
+        assertEquals("모든 동영상", albums.getJSONObject(0).getString("name"))
+    }
+
+    @Test fun videoOriginalResumesLikePhotos() {
+        val bytes = ByteArray(5000) { (it % 199).toByte() }
+        backend.photos["43"] = bytes
+        backend.photoItems += PhotoItem("43", "표본 동영상.mp4", "video/mp4", 0, 5000, 1920, 1080, 0, Photos.Kind.VIDEO, 3000)
+        val tail = phone.receive(WireRequest("GET", "/photos/43",
+            mapOf(MacApi.TOKEN_HEADER to token, "Range" to "bytes=4000-"), null)) { h, b ->
+            Triple(h.status, h.headers["content-type"], b.readBytes())
+        } as MacClient.Received.Ok
+        assertEquals(206, tail.value.first)
+        assertEquals("video/mp4", tail.value.second)
+        assertArrayEquals(bytes.copyOfRange(4000, 5000), tail.value.third)
     }
 
     @Test fun photoOriginalHonoursRange() {

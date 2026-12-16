@@ -73,8 +73,10 @@ interface PhoneBackend {
     /** (성공여부, 메시지) */
     fun smsSend(to: String, text: String): Pair<Boolean, String>
     fun photoAccess(): Photos.Access
-    fun photoAlbums(): List<PhotoAlbum>
-    fun photoPage(album: String, cursor: Photos.Cursor?, limit: Int): List<PhotoItem>
+    /** 지금 권한으로 읽을 수 있는 종류(사진·동영상). 응답의 readable */
+    fun photoReadable(): Set<Photos.Kind>
+    fun photoAlbums(kinds: Set<Photos.Kind>): List<PhotoAlbum>
+    fun photoPage(album: String, cursor: Photos.Cursor?, limit: Int, kinds: Set<Photos.Kind>): List<PhotoItem>
     fun photoThumbnail(id: String): ByteArray?
     fun photoOriginal(id: String): PhotoOriginal?
 

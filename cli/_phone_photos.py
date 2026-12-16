@@ -1,4 +1,4 @@
-"""phone-photos 가 쓰는 도우미. 요청 경로를 만들고, 응답을 글로 바꾸고, 원본·썸네일을 받는다.
+"""phone-photos 가 쓰는 도우미(사진·동영상). 요청 경로를 만들고, 응답을 글로 바꾸고, 원본·썸네일을 받는다.
 
 셸 스크립트가 `python3 _phone_photos.py <하위명령>` 으로 부른다. 응답 JSON 은 stdin 으로 넘긴다.
 파일을 받는 하위 명령(get·thumb)은 stdin 첫 줄로 토큰을 받는다. 토큰을 명령 인자에 싣지 않기 위해서다.
@@ -7,7 +7,8 @@
 하위 명령
   albums                                   GET /photos/albums 응답을 글로
   list                                     GET /photos 응답을 글로
-  list-path [앨범] [limit] [cursor]         GET /photos 경로(쿼리 포함)
+  list-path [앨범] [limit] [cursor] [kind]  GET /photos 경로(쿼리 포함). kind 는 photo|video|all(기본 all)
+  albums-path [kind]                       GET /photos/albums 경로
   get --host H --port P --out 폴더 <id>...   원본을 받는다. 끊긴 .part 가 있으면 그 자리부터 이어 받는다
   thumb --host H --port P --out 파일 <id>   썸네일(JPEG)을 받는다
 종료 코드: 실패면 1, 사용법이 틀리면 2.
@@ -24,19 +25,35 @@ ID = re.compile(r"[0-9]{1,19}")
 ALBUM = re.compile(r"-?[0-9]{1,19}")
 CURSOR = re.compile(r"[0-9]{1,19}\.[0-9]{1,19}")
 MAX_LIMIT = 200
+KINDS = ("photo", "video", "all")
+KIND_LABEL = {"photo": "사진", "video": "동영상"}
 ACCESS = {"full": "전체", "partial": "고른 사진만", "none": "권한 없음"}
 ERRORS = {
-    "no_access": "폰에서 ClipBridge 사진 권한이 꺼져 있다(앱 → 권한 → 사진 보기)",
-    "gone": "그 사진이 없거나, 지금 권한으로 보이지 않는다",
+    "no_access": "폰에서 ClipBridge 사진·동영상 권한이 꺼져 있다(앱 → 권한 → 사진·동영상 보기)",
+    "gone": "그 사진(동영상)이 없거나, 지금 권한으로 보이지 않는다",
     "bad range": "이어 받을 자리가 파일보다 뒤다",
     "bad request": "요청 형식이 틀렸다",
     "forbidden": "토큰이 맞지 않는다(clipbridge-pair 로 다시 페어링)",
 }
-NO_ACCESS_HINT = "폰에서 ClipBridge 앱을 열고 «사진 보기»를 허용할 것"
+NO_ACCESS_HINT = "폰에서 ClipBridge 앱을 열고 «사진·동영상 보기»를 허용할 것"
 
 
-def list_path(album="all", limit=50, cursor=None):
-    """GET /photos 경로. 형식이 틀리면 ValueError."""
+def _kind(kind):
+    kind = kind or "all"
+    if kind not in KINDS:
+        raise ValueError("--kind 는 photo, video, all 중 하나")
+    return kind
+
+
+def albums_path(kind="all"):
+    """GET /photos/albums 경로. kind 가 all 이면 쿼리를 붙이지 않는다(예전 앱도 받는 모양)."""
+    kind = _kind(kind)
+    return "/photos/albums" if kind == "all" else "/photos/albums?" + urllib.parse.urlencode([("kind", kind)])
+
+
+def list_path(album="all", limit=50, cursor=None, kind="all"):
+    """GET /photos 경로. 형식이 틀리면 ValueError. kind 가 all 이면 쿼리에 넣지 않는다(예전 앱도 받는 모양)."""
+    kind = _kind(kind)
     album = album or "all"
     if album != "all" and not ALBUM.fullmatch(album):
         raise ValueError("앨범 id 는 all 이거나 정수(phone-photos albums 의 첫 칸)")
@@ -44,6 +61,8 @@ def list_path(album="all", limit=50, cursor=None):
     if not 1 <= limit <= MAX_LIMIT:
         raise ValueError(f"limit 은 1~{MAX_LIMIT}")
     q = [("album", album)]
+    if kind != "all":
+        q.append(("kind", kind))
     if cursor:
         if not CURSOR.fullmatch(cursor):
             raise ValueError("커서는 list 출력 마지막 줄의 «다음:» 값")
@@ -62,6 +81,27 @@ def _size(n):
     return "?"
 
 
+def _duration(ms):
+    """동영상 길이 «1:05» 꼴. 모르면 빈 글"""
+    if not isinstance(ms, int) or ms <= 0:
+        return ""
+    s = (ms + 500) // 1000
+    h, rest = divmod(s, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def _readable_note(resp):
+    """동영상(또는 사진) 권한이 없어 한쪽만 보일 때 한 줄. 예전 앱(readable 없음)이면 None"""
+    readable = resp.get("readable")
+    if not isinstance(readable, list) or resp.get("access") == "none":
+        return None
+    missing = [KIND_LABEL[k] for k in ("photo", "video") if k not in readable]
+    if not missing:
+        return None
+    return f"({'·'.join(missing)} 권한이 없어 보이지 않는다 — 폰 ClipBridge 앱에서 «사진·동영상 보기»를 다시 허용)"
+
+
 def _fail(resp):
     if not isinstance(resp, dict):
         return "응답을 읽지 못했다"
@@ -77,7 +117,10 @@ def albums_text(resp):
     for a in resp.get("albums") or []:
         lines.append(f"{a.get('id'):>12}  {a.get('count'):>5}  {a.get('name')}")
     if resp.get("access") == "partial":
-        lines.append("(«선택한 사진만» 허용 중 — 고른 사진만 보인다)")
+        lines.append("(«선택한 사진만» 허용 중 — 고른 사진·동영상만 보인다)")
+    note = _readable_note(resp)
+    if note:
+        lines.append(note)
     return "\n".join(lines), True
 
 
@@ -91,9 +134,17 @@ def list_text(resp):
     for it in resp.get("items") or []:
         t = it.get("taken_ms")
         when = datetime.datetime.fromtimestamp(t / 1000).strftime("%Y-%m-%d %H:%M") if isinstance(t, int) else "?"
-        lines.append(f"{it.get('id'):>10}  {when}  {it.get('width')}x{it.get('height')}  {_size(it.get('size')):>7}  {it.get('name')}")
+        kind = it.get("kind") or "photo"      # 예전 앱 응답에는 kind 가 없다(사진만)
+        label = KIND_LABEL.get(kind, kind)
+        if kind == "video" and _duration(it.get("duration_ms")):
+            label += " " + _duration(it.get("duration_ms"))
+        lines.append(f"{it.get('id'):>10}  {label:<10}  {when}  {it.get('width')}x{it.get('height')}  "
+                     f"{_size(it.get('size')):>7}  {it.get('name')}")
     if not lines:
-        lines.append("사진이 없다")
+        lines.append("사진·동영상이 없다")
+    note = _readable_note(resp)
+    if note:
+        lines.append(note)
     if resp.get("next"):
         lines.append(f"다음: {resp['next']}  (phone-photos list ... --cursor {resp['next']})")
     return "\n".join(lines), True
@@ -227,10 +278,18 @@ def main(argv):
         text, ok = (albums_text if cmd == "albums" else list_text)(_read_stdin_json())
         print(text)
         return 0 if ok else 1
+    if cmd == "albums-path":
+        try:
+            print(albums_path(rest[0] if rest else "all"))
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        return 0
     if cmd == "list-path":
         try:
             print(list_path(rest[0] if rest else "all", rest[1] if len(rest) > 1 else 50,
-                            rest[2] if len(rest) > 2 else None))
+                            rest[2] if len(rest) > 2 and rest[2] else None,
+                            rest[3] if len(rest) > 3 else "all"))
         except ValueError as e:
             print(str(e) if str(e) and not str(e).startswith("invalid literal") else "limit 은 숫자로", file=sys.stderr)
             return 2

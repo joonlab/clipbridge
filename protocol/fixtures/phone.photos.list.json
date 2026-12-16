@@ -1,6 +1,6 @@
 {
   "id": "phone.photos.list",
-  "about": "앨범의 사진 한 쪽. 최근 것부터(date_added 내림차순, 같으면 id 내림차순). limit 개를 꽉 채우면 next 에 다음 쪽 커서(«초.id»)가 온다. 사진만 다루고 동영상은 없다",
+  "about": "앨범의 사진·동영상 한 쪽. kind 를 빼면 둘 다 섞어 최근 것부터(date_added 내림차순, 같으면 id 내림차순). limit 개를 꽉 채우면 next 에 다음 쪽 커서(«초.id»)가 온다. kind 는 photo·video, duration_ms 는 동영상 길이(사진은 null)",
   "server": "phone",
   "client": "mac-cli",
   "request": {
@@ -16,24 +16,32 @@
     "json": {
       "ok": true,
       "access": "full",
+      "readable": [
+        "photo",
+        "video"
+      ],
       "items": [
         {
           "id": "42",
+          "kind": "photo",
           "name": "표본 사진 1.jpg",
           "mime": "image/jpeg",
           "taken_ms": 1700000000000,
           "size": 2048,
           "width": 4000,
-          "height": 3000
+          "height": 3000,
+          "duration_ms": null
         },
         {
           "id": "41",
-          "name": "표본 화면 2.png",
-          "mime": "image/png",
+          "kind": "video",
+          "name": "표본 동영상 2.mp4",
+          "mime": "video/mp4",
           "taken_ms": 1699999990000,
           "size": 1024,
-          "width": 1080,
-          "height": 2400
+          "width": 1920,
+          "height": 1080,
+          "duration_ms": 12500
         }
       ],
       "next": "1699999990.41"

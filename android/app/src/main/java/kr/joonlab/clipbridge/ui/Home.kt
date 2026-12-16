@@ -392,7 +392,7 @@ private fun PermList(p: HomeModel.Perms, a: HomeActions) {
         Divider()
         PermRow("inbox", "문자 읽기", "맥에서 받은 문자를 찾아볼 수 있어요.", p.smsRead) { a.askSmsRead() }
         Divider()
-        PermRow("layers", "사진 보기", "맥에서 폰 사진을 둘러보고 원본을 받아요. 일부 사진만 골라 허용해도 돼요.", p.photos) { a.askPhotos() }
+        PermRow("layers", "사진·동영상 보기", "맥에서 폰 사진과 동영상을 둘러보고 원본을 받아요. 일부만 골라 허용해도 돼요.", p.photos) { a.askPhotos() }
         Divider()
         PermRow("phone", "전화 걸기", "맥에서 누른 번호로 이 폰이 바로 전화를 걸어요. 끄면 다이얼러에 번호만 채워요.", p.call) { a.askCall() }
     }

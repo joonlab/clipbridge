@@ -288,12 +288,14 @@ class PhoneHttpCore(
         val route = Photos.route(path) ?: return reply(out, 400, PhoneApi.error("bad request"))
         val access = backend.photoAccess()
         val none = access == Photos.Access.NONE
+        val readable = if (none) emptySet() else backend.photoReadable()
         when (route) {
             is Photos.Route.Albums ->
-                reply(out, 200, PhoneApi.photoAlbums(access, if (none) emptyList() else backend.photoAlbums()))
+                reply(out, 200, PhoneApi.photoAlbums(access, readable,
+                    if (none) emptyList() else backend.photoAlbums(route.kinds)))
             is Photos.Route.Page -> {
-                val items = if (none) emptyList() else backend.photoPage(route.album, route.cursor, route.limit)
-                reply(out, 200, PhoneApi.photoPage(access, items, Photos.nextCursor(items, route.limit)))
+                val items = if (none) emptyList() else backend.photoPage(route.album, route.cursor, route.limit, route.kinds)
+                reply(out, 200, PhoneApi.photoPage(access, readable, items, Photos.nextCursor(items, route.limit)))
             }
             is Photos.Route.Thumb -> {
                 if (none) return reply(out, Photos.status("no_access"), PhoneApi.error("no_access"))

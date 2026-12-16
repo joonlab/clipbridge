@@ -1,0 +1,44 @@
+{
+  "id": "phone.photos.list.video",
+  "about": "동영상만 고른다(cli/phone-photos list --kind video). kind=photo 면 사진만, all 이거나 빼면 둘 다. 원본 받기(GET /photos/<id>)와 이어 받기는 사진과 같다",
+  "server": "phone",
+  "client": "mac-cli",
+  "request": {
+    "method": "GET",
+    "path": "/photos?album=all&kind=video&limit=2",
+    "headers": {
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "access": "full",
+      "readable": [
+        "photo",
+        "video"
+      ],
+      "items": [
+        {
+          "id": "41",
+          "kind": "video",
+          "name": "표본 동영상 2.mp4",
+          "mime": "video/mp4",
+          "taken_ms": 1699999990000,
+          "size": 1024,
+          "width": 1920,
+          "height": 1080,
+          "duration_ms": 12500
+        }
+      ],
+      "next": null
+    }
+  },
+  "effect": {
+    "added_sec": [
+      1699999990
+    ]
+  }
+}

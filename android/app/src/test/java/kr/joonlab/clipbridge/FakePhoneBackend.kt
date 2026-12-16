@@ -8,6 +8,7 @@ import kr.joonlab.clipbridge.extras.CallInfo
 import kr.joonlab.clipbridge.extras.Calls
 import kr.joonlab.clipbridge.extras.Media
 import kr.joonlab.clipbridge.extras.MediaInfo
+import kr.joonlab.clipbridge.extras.AlbumRow
 import kr.joonlab.clipbridge.extras.PhotoAlbum
 import kr.joonlab.clipbridge.extras.PhotoItem
 import kr.joonlab.clipbridge.extras.Photos
@@ -44,8 +45,12 @@ class FakePhoneBackend(private val journal: File? = null, private val parts: Fil
     @Volatile var cutFirstFetchAt: Long? = null
     /** 지금 폰에 떠 있는 통화 key. 없는 key 로 온 통화 명령은 gone */
     val liveCalls: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
-    /** 사진(아이디 → 바이트). 비어 있으면 접근 없음 */
+    /** 사진·동영상 원본(아이디 → 바이트). 비어 있으면 접근 없음 */
     val photos = linkedMapOf<String, ByteArray>()
+    /** 목록에 보일 항목(사진·동영상 섞어서). 원본 이름·MIME 도 여기서 찾는다 */
+    val photoItems: MutableList<PhotoItem> = java.util.Collections.synchronizedList(mutableListOf())
+    /** 지금 권한으로 읽을 수 있는 종류 */
+    @Volatile var readable: Set<Photos.Kind> = Photos.BOTH
 
     init {
         journal?.let { File(it, "downloads").mkdirs() }
@@ -158,12 +163,26 @@ class FakePhoneBackend(private val journal: File? = null, private val parts: Fil
     override fun smsQuery(limit: Int, q: String?, with: String?) = JSONArray()
     override fun smsSend(to: String, text: String) = false to "권한 없음"
     override fun photoAccess() = if (photos.isEmpty()) Photos.Access.NONE else Photos.Access.FULL
-    override fun photoAlbums(): List<PhotoAlbum> = emptyList()
-    override fun photoPage(album: String, cursor: Photos.Cursor?, limit: Int): List<PhotoItem> = emptyList()
+    override fun photoReadable() = readable
+    override fun photoAlbums(kinds: Set<Photos.Kind>): List<PhotoAlbum> =
+        Photos.buildAlbums(photoItems.filter { it.kind in kinds && it.kind in readable }
+            .map { AlbumRow(it.id.toLong(), it.addedSec, "1", "가짜 앨범") }, kinds)
+    /** 앱처럼 종류별로 따로 «조회»(정렬·커서·limit)한 뒤 Photos.merge 로 합친다 */
+    override fun photoPage(album: String, cursor: Photos.Cursor?, limit: Int, kinds: Set<Photos.Kind>): List<PhotoItem> {
+        val snapshot = synchronized(photoItems) { photoItems.toList() }
+        return Photos.merge(kinds.filter { it in readable }.map { k ->
+            snapshot.filter { it.kind == k }
+                .filter { cursor == null || it.addedSec < cursor.addedSec ||
+                    (it.addedSec == cursor.addedSec && it.id.toLong() < cursor.id) }
+                .sortedWith(compareByDescending<PhotoItem> { it.addedSec }.thenByDescending { it.id.toLong() })
+                .take(limit)
+        }, limit)
+    }
     override fun photoThumbnail(id: String): ByteArray? = null
     override fun photoOriginal(id: String): PhotoOriginal? {
         val b = photos[id] ?: return null
-        return PhotoOriginal("$id.jpg", "image/jpeg", b.size.toLong()) { ByteArrayInputStream(b) }
+        val item = synchronized(photoItems) { photoItems.firstOrNull { it.id == id } }
+        return PhotoOriginal(item?.name ?: "$id.jpg", item?.mime ?: "image/jpeg", b.size.toLong()) { ByteArrayInputStream(b) }
     }
 
     override fun received(summary: String) { received += summary }
