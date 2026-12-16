@@ -88,7 +88,13 @@ QR 에는 맥 주소·포트·일회용 코드만 담습니다. 기기 토큰은
 - 같은 이름의 파일이 이미 있으면 `이름 (2).확장자` 처럼 번호를 붙여 저장하고, 그 이름을 `saved` 로 돌려줍니다.
 - 본문이 `Content-Length` 보다 짧게 오면 `500 {"ok":false,"error":"incomplete <받은>/<전체>"}` 입니다.
 - `POST /clip-image` 는 PNG 서명(`89 50 4E 47 0D 0A 1A 0A`)으로 시작하지 않으면 `415 {"ok":false,"error":"not png"}`, 길이가 0 이거나 10MB(10485760바이트)를 넘으면 본문을 읽기 전에 `413 {"ok":false,"error":"bad length"}` 입니다. 맥은 받은 이미지의 SHA-256 을 기억해 두었다가 clipwatch 가 같은 이미지를 알려 와도 폰으로 되돌려 보내지 않습니다.
-- `POST /open` 은 `http`·`https` 이고 호스트가 있으며 공백·제어 문자가 없는 4096자 이하 URL 만 엽니다(`check_open_url`). 아니면 `400 {"ok":false,"error":"<이유>"}` 이고 이유는 `only http/https`·`no host`·`bad characters`·`too long`·`empty` 중 하나입니다. 로그에는 주소 대신 호스트만 남깁니다.
+- `POST /open` 은 공백·제어 문자가 없는 4096자 이하 URL 만 엽니다(`check_open_url`). 스킴 규칙은 이렇습니다.
+  - `http`·`https`: 늘 엽니다. 호스트가 있어야 합니다.
+  - 맥 설정 `CLIPBRIDGE_OPEN_SCHEMES`(쉼표 목록, 예시 값 `zoommtg,zoomus,slack,notion,figma,linear,mailto`)에 넣은 앱 스킴: 스킴 뒤에 내용이 있으면 `open` 으로 엽니다. 설정이 비어 있으면 `http`·`https` 만 엽니다.
+  - `file`·`javascript`·`vscode`·`ssh`·`smb`·`shortcuts`·`x-apple…`·`ms-…` 등 맥에서 파일을 열거나 코드를 돌리거나 디스크를 붙이거나 시스템 설정을 여는 스킴(`OPEN_BLOCKED`·`OPEN_BLOCKED_PREFIXES`): 설정에 넣어도 열지 않습니다. clipd 는 시작할 때 설정에서 이런 스킴을 빼고 stderr 에 알립니다. 폰 앱 `UrlPick.BLOCKED` 도 같은 목록이고 `server/tests/test_transfer.py` 가 두 목록을 맞춰 봅니다.
+
+  거절하면 `400 {"ok":false,"error":"<이유>"}` 이고 이유는 `blocked scheme`·`scheme not allowed`·`no scheme`·`no host`·`bad characters`·`too long`·`empty` 중 하나입니다(예전 `only http/https` 는 `blocked scheme`·`scheme not allowed` 로 나뉘었습니다). 로그에는 주소 대신 호스트(앱 스킴이면 스킴 이름)만 남깁니다.
+- 폰 앱(`UrlPick`)은 공유 글에서 첫 `http`·`https` 주소를 고르고, 없으면 첫 앱 주소(`스킴://…` 또는 `mailto:…`)를 고릅니다. 막는 목록의 스킴은 고르지 않습니다. 앱 스킴을 열지는 맥 설정이 정하므로 폰은 목록을 모릅니다.
 - 없는 경로는 `404 {"ok":false,"error":"not found"}` 입니다.
 
 ## 5. 폰 수신 서버 엔드포인트
@@ -176,7 +182,7 @@ python3 protocol/gen_fixtures.py --check  # 쓰지 않고 비교만 한다(다�
 - `request.body`: `null`(본문 없음), `{"text": "…"}`(UTF-8 글 그대로), `{"json": {…}}`(JSON, 키 순서는 보지 않음), `{"base64": "…"}`(바이너리, PNG 등) 중 하나.
 - `response` 의 본문: `json`(JSON 응답), `text`(파일 바이트를 UTF-8 글로 적은 것, `GET /files`·`GET /photos/<id>`), `base64`(바이너리, 썸네일 JPEG) 중 하나. `HEAD` 는 본문이 없으므로 `"json": null` 입니다. `response.headers` 가 있으면 그 헤더가 그 값으로 와야 합니다(이름은 대소문자를 가리지 않음, 적지 않은 헤더는 보지 않음).
 - `response.json` 의 자리표시: `"<string>"` `"<bool>"` `"<int>"` `"<bool|null>"` `"<object>"` `"<list>"` 는 값 대신 형식만 봅니다. 그 밖의 값은 그대로 같아야 하고, 키 목록도 같아야 합니다.
-- `setup`(맥 테스트가 요청 전에 준비): `mac_clipboard`(가짜 클립보드 내용), `watch`(`on`/`off`), `phone: "fake"`(가짜 폰을 띄움), `pairing: {"code","token"}`(이 코드·토큰으로 대기 기록을 만듦), `upload_part: {"id","text"}`(폰이 보내다 끊긴 .part), `offer: {"name","text"}`(cli/file2phone 이 내보낼 목록에 올린 파일), `alerter_output`(가짜 alerter 가 낼 JSON. `phone.notify-*` 에서 맥 알림을 `mac.notify.post.actions` 로 띄운 뒤 이 결과를 내게 한다), `battery`(폰이 앞서 보고한 배터리. 받은 시각은 지금으로 적는다), `call_alerter_output`(가짜 alerter 가 낼 JSON. `phone.call-action.post` 에서 맥 통화 알림을 `mac.call.post.ringing` 으로 띄운 뒤 이 결과를 내게 한다), `photo_part: {"name","text"}`(맥 CLI 가 받다 끊긴 `.part`, `server/tests/test_phone_photos_calls.py` 가 쓴다).
+- `setup`(맥 테스트가 요청 전에 준비): `mac_clipboard`(가짜 클립보드 내용), `watch`(`on`/`off`), `phone: "fake"`(가짜 폰을 띄움), `pairing: {"code","token"}`(이 코드·토큰으로 대기 기록을 만듦), `upload_part: {"id","text"}`(폰이 보내다 끊긴 .part), `offer: {"name","text"}`(cli/file2phone 이 내보낼 목록에 올린 파일), `alerter_output`(가짜 alerter 가 낼 JSON. `phone.notify-*` 에서 맥 알림을 `mac.notify.post.actions` 로 띄운 뒤 이 결과를 내게 한다), `battery`(폰이 앞서 보고한 배터리. 받은 시각은 지금으로 적는다), `call_alerter_output`(가짜 alerter 가 낼 JSON. `phone.call-action.post` 에서 맥 통화 알림을 `mac.call.post.ringing` 으로 띄운 뒤 이 결과를 내게 한다), `photo_part: {"name","text"}`(맥 CLI 가 받다 끊긴 `.part`, `server/tests/test_phone_photos_calls.py` 가 쓴다), `open_schemes`(이 값을 `CLIPBRIDGE_OPEN_SCHEMES` 로 둔 것과 같게 한다).
 - `effect`(요청 뒤 확인): 맥 쪽은 `mac_clipboard`(`null` 이면 바뀌지 않음), `watch`, `inbox_file: {"name","text"}`, `mac_notification: {"title","body","actions","reply"}`(통화 알림은 `reply` 대신 `"call":"<상태>"`), `phone_clip`, `device_token`, `upload_offset: {"id","offset"}`(`.part` 크기, `null` 이면 없음), `mac_clipboard_image`(base64, `null` 이면 쓰지 않음), `mac_opened`(연 URL, `null` 이면 열지 않음), `mac_battery`(저장한 배터리, `received_at` 은 빼고 비교) 를 테스트가 확인합니다. 폰 쪽은 `phone_file_name`, `sms`, `sms_query`, `phone_fetch`, `battery`(폰이 읽은 값), `sessions`(그때의 미디어 세션 목록, `null` 이면 알림 접근 없음)와 `sent`(보낼 앱·동작), `ring`(`start`, 맞춘 `seconds`), `added_sec`(사진 쪽마다 각 사진의 DATE_ADDED 초. 다음 쪽 커서를 만든다), `photo_file: {"name","text"}`(받은 원본의 이름과 내용) 를 Kotlin 테스트가 PhoneApi·extras 규칙으로 만든 값과 맞춥니다.
 
 ### 누가 무엇을 검사하나

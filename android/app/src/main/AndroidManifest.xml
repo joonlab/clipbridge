@@ -108,7 +108,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 공유 시트 «맥에서 열기»: 글 안의 http·https 주소를 맥 기본 브라우저로 연다(ShareActivity 가 처리) -->
+        <!-- 공유 시트 «맥에서 열기»: 글 안의 http·https 주소를 맥 기본 브라우저로 연다. 웹 주소가 없으면 앱 주소를 보내고, 열지는 맥 설정이 정한다(ShareActivity 가 처리) -->
         <activity-alias
             android:name=".OpenOnMac"
             android:targetActivity=".ShareActivity"

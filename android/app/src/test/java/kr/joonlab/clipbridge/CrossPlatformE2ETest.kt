@@ -117,13 +117,13 @@ class CrossPlatformE2ETest {
         assertEquals(ir.body, 200, ir.status)
         assertEquals(png.size.toLong(), MacApi.parseClipImage(ir.body).bytes)
 
-        // 5-4) 맥에서 열기: 공유 글에서 주소를 골라 보낸다. http·https 가 아니면 맥이 400
+        // 5-4) 맥에서 열기: 공유 글에서 주소를 골라 보낸다. file: 처럼 막는 스킴이면 맥이 400
         val url = UrlPick.pick(env("CLIPBRIDGE_E2E_OPEN_URL"))!!
         val op = mac.send(MacApi.openPost(deviceToken, url))
         assertEquals(op.body, 200, op.status)
         assertTrue(MacApi.parseOpen(op.body).opened)
         val bad = mac.send(MacApi.openPost(deviceToken, "file:///etc/hosts"))
-        assertEquals(400, bad.status); assertEquals("only http/https", MacApi.parseOpen(bad.body).error)
+        assertEquals(400, bad.status); assertEquals("blocked scheme", MacApi.parseOpen(bad.body).error)
 
         // 6) 알림
         val n = MacApi.Notice("com.example.e2e", "E2E 앱", "E2E 제목", "E2E 본문", "msg", 1765000000000L, "e2e-key",

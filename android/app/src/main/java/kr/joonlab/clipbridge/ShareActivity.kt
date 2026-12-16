@@ -55,12 +55,12 @@ class ShareActivity : ComponentActivity() {
         if (!hasFocus || handled) return
         handled = true
 
-        // 공유 시트 «맥에서 열기»(activity-alias .OpenOnMac): 글 안의 http·https 주소를 맥 브라우저로 연다
+        // 공유 시트 «맥에서 열기»(activity-alias .OpenOnMac): 글 안의 http·https 주소(없으면 앱 주소)를 맥에서 연다
         if (intent.component?.className?.endsWith(".OpenOnMac") == true) {
             val url = kr.joonlab.clipbridge.wire.UrlPick.pick(
                 intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
             if (url == null) state.value = SendState.Failed("열 주소가 없어요",
-                "http 나 https 로 시작하는 주소만 맥에서 열 수 있어요.", null, null, tone = SendState.Tone.Warn)
+                "웹 주소(http·https)나 맥 설정에 넣은 앱 주소(zoommtg:// 등)만 맥에서 열 수 있어요.", null, null, tone = SendState.Tone.Warn)
             else openOnMac(url)
             return
         }
@@ -110,12 +110,19 @@ class ShareActivity : ComponentActivity() {
     private fun openOnMac(url: String) {
         state.value = SendState.Sending("맥에서 여는 중", url.take(80), null)
         thread {
+            var refused: String? = null
             val err = try {
                 val r = MacClient(Config.MAC_BASE).send(MacApi.openPost(Config.TOKEN, url), TIMEOUT_MS, TIMEOUT_MS)
+                if (r.status == 400) refused = MacApi.parseOpen(r.body).error
                 if (r.status == 200) null else "HTTP ${r.status}"
             } catch (e: Exception) { e.javaClass.simpleName }
             runOnUiThread {
+                val scheme = url.substringBefore(':').lowercase()
                 if (err == null) done("맥에서 열었어요", url.take(60))
+                else if (refused == "scheme not allowed") fail(SendState.Failed("맥이 이 앱 주소를 열지 않아요",
+                    "맥 설정 CLIPBRIDGE_OPEN_SCHEMES 에 $scheme 을 넣으면 열려요.", refused, null, tone = SendState.Tone.Warn))
+                else if (refused == "blocked scheme") fail(SendState.Failed("이 주소는 맥에서 열 수 없어요",
+                    "$scheme: 주소는 맥에서 파일이나 프로그램을 열 수 있어 막아 두었어요.", refused, null, tone = SendState.Tone.Warn))
                 else {
                     val (title, hint) = Words.netCause(err)
                     fail(SendState.Failed(title, hint, err, retry = { openOnMac(url) }))

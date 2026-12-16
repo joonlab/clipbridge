@@ -52,7 +52,7 @@
 | 폰 → 맥 파일 | 공유 시트 「맥으로 보내기」(사진·동영상·문서, 여러 개 한 번에) | 맥의 `CLIPBRIDGE_INBOX` 폴더로 들어갑니다. 끊기면 다시 공유할 때 받은 자리부터 이어 보내고, SHA-256 이 맞을 때만 파일로 둡니다 |
 | 맥 → 폰 파일 | `file2phone <파일…>` | 폰 「다운로드」에 저장되고 알림을 누르면 열립니다. 끊기면 세 번까지 다시 부르고 폰이 받은 자리부터 이어 받습니다. 맥 `clipd` 가 떠 있어야 합니다 |
 | 맥 ↔ 폰 클립보드 이미지 | 맥에서 이미지를 복사하면 자동으로 폰 클립보드에 들어갑니다. 폰은 이미지를 복사한 뒤 「맥으로 복사」 타일 | PNG 로 주고받고 한 장 10MB 까지입니다. 비밀번호 관리자 표시가 있는 항목은 보내지 않습니다 |
-| 폰 링크를 맥에서 열기 | 공유 시트 「맥에서 열기」 | 공유한 글에서 첫 http·https 주소를 골라 맥 기본 브라우저로 엽니다. 다른 스킴(file: 등)은 열지 않습니다 |
+| 폰 링크를 맥에서 열기 | 공유 시트 「맥에서 열기」 | 공유한 글에서 첫 http·https 주소를 골라 맥 기본 브라우저로 엽니다. 웹 주소가 없으면 앱 주소(`zoommtg://`·`slack://`·`mailto:` 등)를 보내고, 맥 설정 `CLIPBRIDGE_OPEN_SCHEMES` 에 든 스킴이면 맥에서 그 앱으로 엽니다. `file:`·`javascript:`·`vscode:` 처럼 맥에서 파일·코드를 여는 스킴은 설정과 무관하게 열지 않습니다 |
 | 맥 → 폰 링크 | `link2phone [url]` | 「다른 앱 위에 표시」를 허용하면 바로 열리고, 아니면 알림으로 옵니다 |
 | 폰 알림 → 맥 | 폰에서 알림 접근을 허용하면 맥 알림센터에 뜹니다. `phone-notify apps / deny / allow / only` 로 앱별로 거릅니다 | 알림 본문은 맥 로그에 남기지 않습니다 |
 | 맥에서 폰 알림에 답장 | [alerter](https://github.com/vjeantet/alerter) 가 있으면 맥 알림에 답장 칸이나 버튼(최대 3개)이 붙습니다. 답장을 보내거나 버튼을 누르면 폰 알림에 같은 일을 하고, 「닫기」를 누르면 폰 알림도 지웁니다. 알림 본문을 누르면 폰에서 그 알림을 엽니다(폰이 잠겨 있으면 잠금을 풀어야 보이고, 맥에 그 안내가 뜹니다). 폰에서 알림을 지우면 맥 알림도 사라집니다 | 답장 칸이 있는 알림은 답장 칸만 보입니다(alerter 가 둘을 같이 보여 주지 못합니다). 답장 글은 로그에 남기지 않습니다 |
@@ -128,6 +128,8 @@ cli/install.sh       # 설정 파일이 없으면 만들고, 비어 있는 토�
 # CLIPBRIDGE_MAC_HOST   맥의 Tailscale 주소 (비우면 clipbridge-pair 가 tailscale ip -4 로 찾는다)
 # CLIPBRIDGE_PHONE_HOST 폰의 Tailscale 주소 (비우면 페어링할 때 본 주소를 쓴다)
 # CLIPBRIDGE_TOKEN      install.sh 가 채운다. 맥 CLI 와 APK 받기 페이지가 쓴다. 이미 있으면 바꾸지 않는다
+# CLIPBRIDGE_OPEN_SCHEMES 공유 시트 "맥에서 열기"가 웹 주소 말고도 열 앱 스킴(쉼표 목록). 예시 파일 값은
+#                       zoommtg,zoomus,slack,notion,figma,linear,mailto. 비우면 http·https 만 연다
 ```
 
 맥의 `clipd` 와 `cli/` 의 모든 명령이 이 파일을 봅니다. 폰 앱 빌드는 이 파일을 읽지 않습니다. 폰은 아래 5번 페어링으로 주소와 토큰을 받습니다.
@@ -269,7 +271,7 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 | 엉뚱한 주소로 페어링 | 폰 앱은 100.64.0.0/10 주소와 MagicDNS 이름만 페어링 주소로 받습니다(`PairUri.validHost`) | `PairUriTest` |
 | APK 에 비밀값이 들어가는 것 | 빌드는 주소도 토큰도 읽지 않습니다. 폰은 토큰을 Android Keystore(AES-256-GCM)로 암호화해 저장하고, `allowBackup=false` 입니다 | `PairUriTest`, `SecurityDefaultsTest` |
 | 같은 폰의 다른 앱이 내부 컴포넌트를 부르는 것 | 다른 앱에 열린(exported) 컴포넌트는 이유가 있는 것만 남겼습니다. `MainActivity`(실행 아이콘), `ShareActivity`·`OpenOnMac`(공유 시트), `BootReceiver`(서비스를 띄우기만 함), `ClipTileService`·`NotifyMirror`(시스템만 붙을 수 있는 권한으로 보호). `ClipReceiver`(`SET_CLIP` 방송)는 처음에 adb 시험용으로 열려 있어 다른 앱이 폰 클립보드를 덮어쓸 수 있었으므로 `exported="false"` 로 닫았습니다. 클립보드 이미지용 `FileProvider` 도 exported=false 이고 `files/clip-images` 폴더만 내줍니다 | `SecurityDefaultsTest` |
-| 맥에서 아무 주소나 열리는 것 | `POST /open` 은 `http`·`https` 이고 호스트가 있으며 공백·제어 문자가 없는 4096자 이하 주소만 엽니다. `file:`·앱 스킴은 400 입니다 | `test_transfer.py`(`check_open_url` 경계값 13개), `UrlPickTest` |
+| 맥에서 아무 주소나 열리는 것 | `POST /open` 은 공백·제어 문자가 없는 4096자 이하 주소만 엽니다. `http`·`https` 는 호스트가 있어야 하고, 그 밖의 앱 스킴은 맥 설정 `CLIPBRIDGE_OPEN_SCHEMES` 에 넣은 것만 엽니다(비우면 웹 주소만). `file`·`javascript`·`vscode`·`ssh`·`smb`·`shortcuts`·`x-apple…` 처럼 맥에서 파일을 열거나 코드를 돌리는 스킴은 설정에 넣어도 400(`blocked scheme`)이고, clipd 가 시작할 때 설정에서 빼고 알립니다. 폰 앱도 같은 목록의 스킴은 고르지 않습니다 | `test_transfer.py`(`check_open_url` 경계값, 설정 파싱, 폰·맥 막는 목록이 같은지), `UrlPickTest`, 표본 `mac.open.*` |
 | 맥 파일을 아무거나 내주는 것 | `GET /files/<id>` 는 `file2phone` 이 내보낼 목록(outbox)에 올린 파일만, 올린 뒤 바뀌지 않았을 때만 내줍니다(바뀌면 410). 목록은 맥 CLI 로만 만들고 24시간 뒤 지웁니다 | `test_transfer.py` |
 | 깨진 파일·이미지 저장 | 받은 파일은 SHA-256 이 id 와 같을 때만 받은 파일 폴더로 옮기고, 다르면 지운 뒤 422 입니다. 클립보드 이미지는 PNG 서명을 확인하고 10MB 를 넘으면 413 입니다 | `test_transfer.py`, `test_protocol_fixtures.py` |
 | 로그에 내용이 남는 것 | 맥 로그에는 클립보드·알림의 내용 대신 글자 수만 남깁니다. 알림 답장 글, 통화 상대 이름·번호는 남기지 않고, 열어 준 주소는 호스트만 남깁니다. 비밀번호 관리자가 표시한(concealed) 클립보드 항목은 폰으로 보내지 않습니다 | `test_protocol_fixtures.py`, `scripts/e2e.sh`(통화 상대 이름이 로그에 없는지) |

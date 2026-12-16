@@ -1,0 +1,30 @@
+{
+  "id": "mac.open.app-scheme",
+  "about": "설정 CLIPBRIDGE_OPEN_SCHEMES 에 넣은 앱 스킴(예: zoommtg)은 맥에서 그 앱으로 연다. 스킴 뒤에 내용이 있어야 한다",
+  "server": "mac",
+  "client": "phone-app",
+  "setup": {
+    "open_schemes": "zoommtg,slack"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/open",
+    "headers": {
+      "Content-Type": "text/plain; charset=utf-8",
+      "X-ClipBridge-Token": "{{TOKEN}}"
+    },
+    "body": {
+      "text": "zoommtg://zoom.us/join?confno=1234567890"
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "ok": true,
+      "opened": true
+    }
+  },
+  "effect": {
+    "mac_opened": "zoommtg://zoom.us/join?confno=1234567890"
+  }
+}

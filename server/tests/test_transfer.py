@@ -346,23 +346,75 @@ class ClipdTransferTest(unittest.TestCase):
               "HTTPS://EXAMPLE.COM/", "https://예시.한국/경로"]
         for u in ok:
             with self.subTest(u):
-                self.assertEqual(self.c.check_open_url(u), u.strip())
-        bad = ["", "file:///etc/hosts", "javascript:alert(1)", "ftp://example.com", "https://", "https:///path",
-               "https://exa mple.com", "https://example.com/\x00", "-a https://example.com", "example.com",
-               "x-apple.systempreferences:com.apple.preference", "https://example.com/" + "a" * 5000,
-               "https://example.com/\nfile:///etc"]
-        for u in bad:
-            with self.subTest(u), self.assertRaises(ValueError):
-                self.c.check_open_url(u)
+                self.assertEqual(self.c.check_open_url(u, ()), u.strip())
+        bad = {"": "empty", "file:///etc/hosts": "blocked scheme", "javascript:alert(1)": "blocked scheme",
+               "ftp://example.com": "blocked scheme", "https://": "no host", "https:///path": "no host",
+               "https://exa mple.com": "bad characters", "https://example.com/\x00": "bad characters",
+               "-a https://example.com": "bad characters", "example.com": "no scheme",
+               "x-apple.systempreferences:com.apple.preference": "blocked scheme",
+               "https://example.com/" + "a" * 5000: "too long",
+               "https://example.com/\nfile:///etc": "bad characters",
+               "zoommtg://zoom.us/join?confno=1": "scheme not allowed", "vnd.example://open": "scheme not allowed",
+               "1http://x": "no scheme"}
+        for u, why in bad.items():
+            with self.subTest(u), self.assertRaises(ValueError) as cm:
+                self.c.check_open_url(u, ())
+            self.assertEqual(str(cm.exception), why, u)
+
+    def test_open_schemes_setting(self):
+        """CLIPBRIDGE_OPEN_SCHEMES 에 넣은 앱 스킴만 열고, 파일·코드를 여는 스킴은 넣어도 막는다."""
+        allowed, dropped = self.c.parse_open_schemes(
+            " zoommtg, ZoomUS ,slack://,notion:,figma,linear,mailto, ,https,file,vscode,javascript,"
+            "x-apple.systempreferences,ms-settings,bad scheme,zoommtg")
+        self.assertEqual(allowed, ("zoommtg", "zoomus", "slack", "notion", "figma", "linear", "mailto"))
+        self.assertEqual(dropped, ["file", "vscode", "javascript", "x-apple.systempreferences", "ms-settings", "bad scheme"])
+        self.assertEqual(self.c.parse_open_schemes(""), ((), []))
+        for u in ("zoommtg://zoom.us/join?confno=123", "SLACK://open", "mailto:a@example.com", "notion://www.notion.so/x"):
+            with self.subTest(u):
+                self.assertEqual(self.c.check_open_url(u, allowed), u)
+        for u, why in (("zoommtg:", "empty"), ("zoommtg://", "empty"), ("vnd.example://x", "scheme not allowed"),
+                       ("file:///etc/hosts", "blocked scheme"), ("vscode://file/etc/hosts", "blocked scheme")):
+            with self.subTest(u), self.assertRaises(ValueError) as cm:
+                self.c.check_open_url(u, allowed)
+            self.assertEqual(str(cm.exception), why)
+        # 막는 스킴은 목록에 억지로 넣어도(설정 파싱을 거치지 않아도) 막는다
+        for u in ("file:///etc/hosts", "javascript:alert(1)", "vscode://x", "x-apple.systempreferences:x"):
+            with self.subTest(u), self.assertRaises(ValueError) as cm:
+                self.c.check_open_url(u, ("file", "javascript", "vscode", "x-apple.systempreferences"))
+            self.assertEqual(str(cm.exception), "blocked scheme")
+        # 로그에는 앱 주소 전체 대신 스킴 이름만
+        self.assertEqual(self.c.open_log_target("zoommtg://zoom.us/join?confno=123&pwd=x"), "zoommtg:")
+        self.assertEqual(self.c.open_log_target("https://example.com/a?b"), "example.com")
+
+    def test_blocked_list_matches_phone(self):
+        """폰 앱 UrlPick.BLOCKED·BLOCKED_PREFIXES 와 맥 OPEN_BLOCKED·OPEN_BLOCKED_PREFIXES 가 같은 목록이어야 한다."""
+        import re as _re
+        src = open(os.path.join(os.path.dirname(os.path.dirname(HERE)), "android", "app", "src", "main", "java", "kr", "joonlab", "clipbridge",
+                                "wire", "UrlPick.kt"), encoding="utf-8").read()
+        blocked = _re.search(r"val BLOCKED: Set<String> = setOf\((.*?)\)", src, _re.S).group(1)
+        prefixes = _re.search(r"val BLOCKED_PREFIXES: List<String> = listOf\((.*?)\)", src, _re.S).group(1)
+        self.assertEqual(set(_re.findall(r'"([^"]+)"', blocked)), set(self.c.OPEN_BLOCKED))
+        self.assertEqual(tuple(_re.findall(r'"([^"]+)"', prefixes)), self.c.OPEN_BLOCKED_PREFIXES)
 
     def test_open_endpoint(self):
         st, body, _ = self.req("POST", "/open", b"vnd.example://open", {"Content-Type": "text/plain; charset=utf-8"})
-        self.assertEqual((st, json.loads(body)["error"]), (400, "only http/https"))
+        self.assertEqual((st, json.loads(body)["error"]), (400, "scheme not allowed"))
         self.assertEqual(self.req("POST", "/open", b"https://example.com", token="")[0], 403)
         self.assertFalse(os.path.exists(self.c.FAKE_OPEN))
         st, body, _ = self.req("POST", "/open", b"https://example.com/ok", {"Content-Type": "text/plain"})
         self.assertEqual((st, json.loads(body)), (200, {"ok": True, "opened": True}))
-
+        # 설정에 넣은 앱 스킴은 연다. 막는 스킴은 설정에 있어도 400
+        saved = self.c.OPEN_SCHEMES
+        self.c.OPEN_SCHEMES = ("zoommtg",)
+        try:
+            st, body, _ = self.req("POST", "/open", b"zoommtg://zoom.us/join?confno=1", {"Content-Type": "text/plain"})
+            self.assertEqual((st, json.loads(body)), (200, {"ok": True, "opened": True}))
+            with open(self.c.FAKE_OPEN, encoding="utf-8") as f:
+                self.assertEqual(json.loads(f.read().splitlines()[-1])["url"], "zoommtg://zoom.us/join?confno=1")
+            st, body, _ = self.req("POST", "/open", b"file:///etc/hosts", {"Content-Type": "text/plain"})
+            self.assertEqual((st, json.loads(body)["error"]), (400, "blocked scheme"))
+        finally:
+            self.c.OPEN_SCHEMES = saved
 
 if __name__ == "__main__":
     unittest.main()

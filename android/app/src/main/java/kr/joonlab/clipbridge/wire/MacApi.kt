@@ -99,7 +99,7 @@ object MacApi {
     fun clipImagePost(token: String, png: ByteArray): WireRequest =
         WireRequest("POST", "/clip-image", linkedMapOf("Content-Type" to "image/png", TOKEN_HEADER to token), png)
 
-    /** POST /open — 공유 시트 «맥에서 열기». 본문은 http·https URL 하나 */
+    /** POST /open — 공유 시트 «맥에서 열기». 본문은 URL 하나(http·https, 또는 맥 설정에 넣은 앱 스킴) */
     fun openPost(token: String, url: String): WireRequest =
         WireRequest("POST", "/open", linkedMapOf("Content-Type" to TEXT, TOKEN_HEADER to token),
             url.toByteArray(Charsets.UTF_8))

@@ -20,6 +20,7 @@ import http.server
 import hashlib
 import hmac
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -99,6 +100,50 @@ MAX_CLIP_IMAGE_BYTES = 10 * 1024 * 1024
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 # 폰 «맥에서 열기» URL 길이 상한
 MAX_OPEN_URL = 4096
+
+# «맥에서 열기»가 늘 여는 스킴. 그 밖의 앱 스킴은 설정 CLIPBRIDGE_OPEN_SCHEMES(쉼표 목록)에 넣은 것만 연다.
+OPEN_ALWAYS = ("http", "https")
+# 설정과 무관하게 열지 않는 스킴. 맥에서 파일을 열거나, 코드·스크립트를 돌리거나, 디스크를 붙이거나,
+# 시스템 설정을 바꿀 수 있는 것들이다. 폰 앱 UrlPick.BLOCKED 와 같은 목록이다(test_transfer 가 맞춰 본다).
+OPEN_BLOCKED = frozenset({
+    "file", "javascript", "vbscript", "data", "blob", "about", "view-source",
+    "vscode", "vscode-insiders", "vscodium", "cursor", "windsurf", "idea", "jetbrains", "subl", "txmt", "mvim",
+    "x-man-page", "help", "applescript", "shortcuts", "workflow", "automator", "terminal", "ssh", "telnet",
+    "smb", "afp", "nfs", "ftp", "ftps", "sftp", "webdav", "dav", "vnc", "rdp",
+    "raycast", "alfred", "kmtrigger", "keyboardmaestro", "hammerspoon", "btt", "x-callback-url",
+    "intent", "content", "android-app", "itms-services",
+})
+# 접두어로 막는 스킴(같은 계열 이름이 많은 것): x-apple.systempreferences·x-apple-helpbook·ms-settings 등
+OPEN_BLOCKED_PREFIXES = ("x-apple", "ms-", "vscode", "jetbrains")
+_SCHEME = re.compile(r"[a-z][a-z0-9+.\-]{0,31}")
+
+
+def open_scheme_blocked(scheme):
+    s = (scheme or "").lower()
+    return s in OPEN_BLOCKED or s.startswith(OPEN_BLOCKED_PREFIXES)
+
+
+def parse_open_schemes(raw):
+    """CLIPBRIDGE_OPEN_SCHEMES 값 → (열 스킴 tuple, 버린 것 list). http·https 는 늘 열므로 넣지 않는다.
+
+    이름 꼴이 아니거나(«zoommtg://» 처럼 :// 를 붙인 것도 이름만 남긴다) 막는 목록에 든 것은 버린다."""
+    keep, dropped = [], []
+    for part in (raw or "").split(","):
+        name = part.strip().lower()
+        if name.endswith("://"):
+            name = name[:-3]
+        elif name.endswith(":"):
+            name = name[:-1]
+        if not name or name in OPEN_ALWAYS:
+            continue
+        if not _SCHEME.fullmatch(name) or open_scheme_blocked(name):
+            dropped.append(name)
+        elif name not in keep:
+            keep.append(name)
+    return tuple(keep), dropped
+
+
+OPEN_SCHEMES, _OPEN_DROPPED = parse_open_schemes(CFG.get("CLIPBRIDGE_OPEN_SCHEMES", ""))
 
 # adb 가 끊겨도 앱을 폰에 넣을 수 있게, APK 를 HTTP 로 제공한다.
 # 폰 브라우저에서 http://<맥 주소>:8787/ 을 열고, 인증 창의 비밀번호 칸에 토큰을 넣는다(사용자 이름은 아무거나).
@@ -219,10 +264,16 @@ def mac_copy_image(png):
             pass
 
 
-def check_open_url(raw):
-    """폰 «맥에서 열기»로 온 URL 을 검사한다. http·https 만, 공백·제어 문자 없이, 호스트가 있어야 한다.
+def check_open_url(raw, schemes=None):
+    """폰 «맥에서 열기»로 온 URL 을 검사한다. 공백·제어 문자가 없어야 하고, 스킴은 다음 규칙을 따른다.
 
-    통과하면 앞뒤 공백을 뺀 URL, 아니면 ValueError(이유). file:·javascript:·앱 스킴 등은 맥에서 열지 않는다."""
+    - http·https: 늘 연다. 호스트가 있어야 한다.
+    - schemes(기본은 설정 CLIPBRIDGE_OPEN_SCHEMES)에 든 앱 스킴(zoommtg·slack 등): 스킴 뒤에 내용이 있어야 한다.
+    - file:·javascript:·vscode: 등 OPEN_BLOCKED: 설정과 무관하게 "blocked scheme".
+    - 그 밖: "scheme not allowed".
+    통과하면 앞뒤 공백을 뺀 URL, 아니면 ValueError(이유)."""
+    if schemes is None:
+        schemes = OPEN_SCHEMES
     url = (raw or "").strip()
     if not url:
         raise ValueError("empty")
@@ -230,12 +281,30 @@ def check_open_url(raw):
         raise ValueError("too long")
     if any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7f for c in url):
         raise ValueError("bad characters")
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme.lower() not in ("http", "https"):
-        raise ValueError("only http/https")
-    if not parts.hostname:
-        raise ValueError("no host")
+    head, sep, rest = url.partition(":")
+    scheme = head.lower()
+    if not sep or not _SCHEME.fullmatch(scheme):
+        raise ValueError("no scheme")
+    if open_scheme_blocked(scheme):
+        raise ValueError("blocked scheme")
+    if scheme in OPEN_ALWAYS:
+        if not urllib.parse.urlsplit(url).hostname:
+            raise ValueError("no host")
+        return url
+    if scheme not in {s.lower() for s in schemes} or open_scheme_blocked(scheme):
+        raise ValueError("scheme not allowed")
+    if not rest.strip("/"):
+        raise ValueError("empty")
     return url
+
+
+def open_log_target(url):
+    """로그에 남길 것. http·https 는 호스트만, 앱 스킴은 스킴 이름만(주소 전체는 남기지 않는다)."""
+    scheme = url.partition(":")[0].lower()
+    if scheme in OPEN_ALWAYS:
+        return urllib.parse.urlsplit(url).hostname
+    return f"{scheme}:"
+
 
 
 def mac_open_url(url):
@@ -1220,7 +1289,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._reply(200, {"ok": True, "bytes": n})
 
     def _open_url(self):
-        """POST /open — 폰 공유 시트 «맥에서 열기». http·https URL 만 연다."""
+        """POST /open — 폰 공유 시트 «맥에서 열기». http·https 와 설정에 넣은 앱 스킴만 연다(check_open_url)."""
         n = int(self.headers.get("Content-Length", 0) or 0)
         if n <= 0 or n > MAX_OPEN_URL:
             self._reply(413, {"ok": False, "error": "bad length"})
@@ -1234,8 +1303,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._reply(400, {"ok": False, "error": str(e)})
             return
         ok = mac_open_url(url)
-        # 주소는 로그에 남기지 않는다(호스트만)
-        log(f"폰 → 맥 링크 열기 {urllib.parse.urlsplit(url).hostname} {'ok' if ok else '실패'}")
+        # 주소는 로그에 남기지 않는다(호스트, 앱 스킴이면 스킴 이름만)
+        log(f"폰 → 맥 링크 열기 {open_log_target(url)} {'ok' if ok else '실패'}")
         self._reply(200 if ok else 500, {"ok": ok, "opened": ok})
 
     def _pair(self):
@@ -1447,6 +1516,9 @@ if __name__ == "__main__":
         print(f"⚠️ CLIPBRIDGE_TOKEN 이 {len(TOKEN)}자로 짧다 — {MIN_TOKEN_CHARS}자 이상을 권한다"
               " (cli/install.sh 가 새로 만들어 준다)", file=sys.stderr)
     _warn_loose_config_mode()
+    if _OPEN_DROPPED:
+        print(f"⚠️ CLIPBRIDGE_OPEN_SCHEMES 에서 열지 않는 스킴을 뺐다: {', '.join(_OPEN_DROPPED)}"
+              " (file·javascript·vscode 처럼 맥에서 파일·코드를 여는 스킴은 설정과 무관하게 막는다)", file=sys.stderr)
     if not PHONE_HOST and not PAIRS.latest():
         print("⚠️ CLIPBRIDGE_PHONE_HOST 가 비어 있고 페어링한 폰도 없다 — 맥→폰 방향은 동작하지 않는다"
               " (clipbridge-pair 로 페어링할 것)", file=sys.stderr)

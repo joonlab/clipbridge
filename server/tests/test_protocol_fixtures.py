@@ -193,6 +193,7 @@ class MacFixtureTest(unittest.TestCase):
         c = self.clipd
         c._call_buttons.clear()
         c._call_state.clear()
+        c.OPEN_SCHEMES = ()
         for p in (c.FAKE_CLIPBOARD, c.FAKE_NOTIFY, c.WATCH_STATE, c.NOTIFY_FILTER, c.NOTIFY_STATS,
                   c.PAIRS.pending_path, c.PAIRS.devices_path):
             try:
@@ -217,6 +218,9 @@ class MacFixtureTest(unittest.TestCase):
             c.mac_copy(s["mac_clipboard"])
         if "watch" in s:
             c.set_watch(s["watch"] == "on")
+        if "open_schemes" in s:
+            # 설정 CLIPBRIDGE_OPEN_SCHEMES 를 이 값으로 둔 것과 같게
+            c.OPEN_SCHEMES = c.parse_open_schemes(s["open_schemes"])[0]
         phone = None
         if s.get("phone") == "fake":
             phone = FakePhone()

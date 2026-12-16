@@ -423,11 +423,29 @@ add('mac.notify.post',
     effect={'mac_notification': {'title': '예시 메신저', 'body': '합성 데이터로 만든 알림입니다', 'actions': [], 'reply': False}},
 )
 
-add('mac.open.bad-scheme',
-    about='http·https 가 아닌 주소는 열지 않는다',
+add('mac.open.app-scheme',
+    about='설정 CLIPBRIDGE_OPEN_SCHEMES 에 넣은 앱 스킴(예: zoommtg)은 맥에서 그 앱으로 연다. 스킴 뒤에 내용이 있어야 한다',
     server='mac', client='phone-app',
+    setup={'open_schemes': 'zoommtg,slack'},
+    request=req('POST', '/open', {'Content-Type': TEXT_UTF8, 'X-ClipBridge-Token': TOKEN}, body={'text': 'zoommtg://zoom.us/join?confno=1234567890'}),
+    response={'status': 200, 'json': {'ok': True, 'opened': True}},
+    effect={'mac_opened': 'zoommtg://zoom.us/join?confno=1234567890'},
+)
+
+add('mac.open.bad-scheme',
+    about='file:·javascript:·vscode: 처럼 맥에서 파일을 열거나 코드를 돌리는 스킴은 설정에 넣어도 열지 않는다(blocked scheme)',
+    server='mac', client='phone-app',
+    setup={'open_schemes': 'file,zoommtg'},
     request=req('POST', '/open', {'Content-Type': TEXT_UTF8, 'X-ClipBridge-Token': TOKEN}, body={'text': 'file:///etc/hosts'}),
-    response={'status': 400, 'json': {'ok': False, 'error': 'only http/https'}},
+    response={'status': 400, 'json': {'ok': False, 'error': 'blocked scheme'}},
+    effect={'mac_opened': None},
+)
+
+add('mac.open.scheme-not-allowed',
+    about='http·https 도 아니고 설정 CLIPBRIDGE_OPEN_SCHEMES 에도 없는 스킴은 열지 않는다',
+    server='mac', client='phone-app',
+    request=req('POST', '/open', {'Content-Type': TEXT_UTF8, 'X-ClipBridge-Token': TOKEN}, body={'text': 'vnd.example://open'}),
+    response={'status': 400, 'json': {'ok': False, 'error': 'scheme not allowed'}},
     effect={'mac_opened': None},
 )
 

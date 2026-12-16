@@ -223,9 +223,22 @@ class ProtocolFixtureTest {
         },
         "mac.open.bad-scheme" to { fx ->
             val url = fx.req().getJSONObject("body").getString("text")
-            assertNull("앱은 http·https 가 아닌 주소를 고르지 않는다", UrlPick.pick(url))
+            assertNull("앱은 맥에서 파일·코드를 여는 스킴을 고르지 않는다", UrlPick.pick(url))
+            assertTrue(UrlPick.blocked(url.substringBefore(':')))
             assertRequest(fx, MacApi.openPost(token, url))
-            assertEquals("only http/https", MacApi.parseOpen(sampleBody(fx)).error)
+            assertEquals("blocked scheme", MacApi.parseOpen(sampleBody(fx)).error)
+        },
+        "mac.open.app-scheme" to { fx ->
+            val url = fx.req().getJSONObject("body").getString("text")
+            assertEquals("앱 주소는 http 주소가 없을 때 고른다", url, UrlPick.pick("회의 참가\n$url"))
+            assertRequest(fx, MacApi.openPost(token, url))
+            assertTrue(MacApi.parseOpen(sampleBody(fx)).opened)
+        },
+        "mac.open.scheme-not-allowed" to { fx ->
+            val url = fx.req().getJSONObject("body").getString("text")
+            assertEquals("폰은 막는 목록만 거르고 나머지는 맥이 정한다", url, UrlPick.pick(url))
+            assertRequest(fx, MacApi.openPost(token, url))
+            assertEquals("scheme not allowed", MacApi.parseOpen(sampleBody(fx)).error)
         },
     )
 
