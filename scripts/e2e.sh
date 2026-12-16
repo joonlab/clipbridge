@@ -247,18 +247,22 @@ TOK
 )
 
 # 가짜 alerter. 진짜 맥 알림을 띄우지 않고, 인자를 보고 바로 결과(JSON)를 낸다:
-# 답장 칸(--reply)이 있으면 답장, 버튼(--actions)이 있으면 첫 버튼, 둘 다 없으면 닫기. --remove 는 할 일 없음
+# 답장 칸(--reply)이 있으면 답장, 버튼(--actions)이 있으면 첫 버튼, 둘 다 없으면 닫기. --remove 는 할 일 없음.
+# 부제목이 "E2E 닫을 전화"인 통화 알림은 버튼이 있어도 닫는다(수신 중 닫기 → 거절 확인용)
 cat > "$P2/fake-alerter" <<'ALERTER'
 #!/bin/bash
-reply=""; actions=""
+reply=""; actions=""; close=""
 for a in "$@"; do
   case "$a" in
     --remove=*) exit 0 ;;
     --reply=*) reply=1 ;;
     --actions=*) actions="${a#--actions=}" ;;
+    "--subtitle=E2E 닫을 전화") close=1 ;;
   esac
 done
-if [ -n "$reply" ]; then
+if [ -n "$close" ]; then
+  printf '{"activationType":"closed"}\n'
+elif [ -n "$reply" ]; then
   printf '{"activationType":"replied","activationValue":"E2E 답장"}\n'
 elif [ -n "$actions" ]; then
   printf '{"activationType":"actionClicked","activationValue":"%s","activationValueIndex":"0"}\n' "${actions%%,*}"
@@ -394,16 +398,16 @@ assert notify == [("e2e-reply", "reply"), ("e2e-action", "action"), ("e2e-dismis
 assert [r["text"] for r in rows if r["kind"] == "notify" and r["do"] == "reply"] == ["E2E 답장"]
 assert [r["index"] for r in rows if r["kind"] == "notify" and r["do"] == "action"] == [2]
 calls = [r["action"] for r in rows if r["kind"] == "call"]
-assert calls == ["answer", "hang_up"], calls
+assert calls == ["answer", "hang_up", "decline"], calls
 fetch = [r.get("budget") for r in rows if r["kind"] == "fetch"]
 assert fetch == [int(sys.argv[2]), None], fetch
 assert [r["name"] for r in rows if r["kind"] == "saved"] == ["맥에서 폰으로 (2부).bin"]
 EVENTS
-if grep -q 'E2E 답장\|E2E 이름' "$P2/state/clipd.log" "$P2/clipd.out" 2>/dev/null; then
+if grep -q 'E2E 답장\|E2E 이름\|E2E 닫을 전화' "$P2/state/clipd.log" "$P2/clipd.out" 2>/dev/null; then
   fail "답장 글이나 통화 상대 이름이 clipd 로그에 남았다"
 fi
 if grep -q 'Traceback' "$P2/clipd.out" "$P2/state/clipd.log" 2>/dev/null; then
   fail "2부 clipd 에서 예외가 났다"
 fi
 
-echo "✅ e2e 2부 통과(맥 → JVM 폰 서버): 페어링 · 알림 답장·버튼·닫기 · 통화 받기·끊기 · clipd /push 클립보드 · clip2phone · 클립보드 이미지 · file2phone $(wc -c < "$DOWN2_FILE" | tr -d ' ')바이트(${CUT} 에서 끊긴 뒤 이어 받기) · 틀린 토큰 403"
+echo "✅ e2e 2부 통과(맥 → JVM 폰 서버): 페어링 · 알림 답장·버튼·닫기 · 통화 받기·끊기·수신 중 닫기=거절 · clipd /push 클립보드 · clip2phone · 클립보드 이미지 · file2phone $(wc -c < "$DOWN2_FILE" | tr -d ' ')바이트(${CUT} 에서 끊긴 뒤 이어 받기) · 틀린 토큰 403"

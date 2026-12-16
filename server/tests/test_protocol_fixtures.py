@@ -191,6 +191,8 @@ class MacFixtureTest(unittest.TestCase):
 
     def _reset(self):
         c = self.clipd
+        c._call_buttons.clear()
+        c._call_state.clear()
         for p in (c.FAKE_CLIPBOARD, c.FAKE_NOTIFY, c.WATCH_STATE, c.NOTIFY_FILTER, c.NOTIFY_STATS,
                   c.PAIRS.pending_path, c.PAIRS.devices_path):
             try:
@@ -541,19 +543,77 @@ class MacFixtureTest(unittest.TestCase):
             phone.close()
             self._reset()
 
-    def test_call_alert_close_sends_nothing(self):
-        """맥 통화 알림을 그냥 닫으면(closed) 폰에 아무것도 보내지 않는다. 닫기가 거절로 읽히면 안 된다."""
+    def test_call_alert_close_while_ringing_declines(self):
+        """수신 중인 맥 통화 알림을 닫으면 clipd 가 phone.call-action.close 와 같은 거절 요청을 폰에 보낸다."""
+        import macnotify
+        fx = self.fixtures["phone.call-action.close"]
+        req = fx["request"]
         c = self.clipd
-        c._call_buttons["k"] = ["answer", "decline"]
+        self._reset()
+        alerter, _ = self._fake_alerter(fx["setup"]["call_alerter_output"])
+        got, done = [], threading.Event()
+
+        def on_result(key, res):
+            got.append(c.send_call_result(key, res))
+            done.set()
+
+        phone = FakePhone({req["path"]: (fx["response"]["status"], fx["response"]["json"])})
+        c.PHONE_HOST, c.PHONE_PORT = "127.0.0.1", phone.port
+        c.CALL_ALERTS = macnotify.AlertCenter(alerter, on_result, c.log)
         try:
+            status, _, _ = self._send(self.fixtures["mac.call.post.ringing"]["request"])
+            self.assertEqual(status, 200)
+            self.assertTrue(done.wait(5), "닫기 결과가 폰으로 가지 않았다")
+            self.assertEqual(len(phone.requests), 1)
+            sent = phone.requests[0]
+            self.assertEqual((sent["method"], sent["path"]), (req["method"], req["path"]))
+            self.assertEqual(json.loads(sent["body"].decode("utf-8")), req["body"]["json"])
+            self.assertEqual(got, [(True, None)])
+        finally:
+            c.CALL_ALERTS = None
+            phone.close()
+            self._reset()
+
+    def test_call_alert_close_rules(self):
+        """닫기는 수신 중일 때만 거절이다. 통화 중·끝난 통화·거절 버튼이 없는 알림에서 닫기와 본문 누르기 등은 아무것도 안 보낸다."""
+        c = self.clipd
+        ring = {"kind": "dismiss"}
+        try:
+            c._call_buttons["k"], c._call_state["k"] = ["answer", "decline"], "ringing"
             self.assertEqual(c.call_action_request("k", {"kind": "action", "index": 1}), {"key": "k", "action": "decline"})
-            for kind in ("dismiss", "click", "timeout", "reply"):
+            self.assertEqual(c.call_action_request("k", ring), {"key": "k", "action": "decline", "by": "close"})
+            for kind in ("click", "timeout", "reply"):
                 self.assertIsNone(c.call_action_request("k", {"kind": kind, "index": 0}), kind)
             self.assertIsNone(c.call_action_request("k", {"kind": "action", "index": 2}))
+            # 폰 알림에 거절이 없으면 닫기로도 보내지 않는다
+            c._call_buttons["k"] = ["answer"]
+            self.assertIsNone(c.call_action_request("k", ring))
+            # 통화 중: 닫기가 끊기로 읽히면 안 된다
+            c._call_buttons["k"], c._call_state["k"] = ["hang_up"], "active"
+            self.assertIsNone(c.call_action_request("k", ring))
+            self.assertEqual(c.send_call_result("k", ring), (False, "nothing"))
         finally:
             c._call_buttons.pop("k", None)
+            c._call_state.pop("k", None)
+        # 끝난 통화(기록이 지워짐)·모르는 key
+        self.assertIsNone(c.call_action_request("k", ring))
         self.assertIsNone(c.call_action_request("모르는 key", {"kind": "action", "index": 0}))
-        self.assertEqual(c.send_call_result("k", {"kind": "dismiss"}), (False, "nothing"))
+
+    def test_call_state_follows_posts(self):
+        """POST /call 의 상태가 닫기 판단에 쓰인다: ringing → active 로 바뀌면 닫기는 아무것도 안 보내고, ended 는 기록을 지운다."""
+        c = self.clipd
+        self._reset()
+        key = self.fixtures["mac.call.post.ringing"]["request"]["body"]["json"]["key"]
+        try:
+            self._send(self.fixtures["mac.call.post.ringing"]["request"])
+            self.assertEqual(c.call_action_request(key, {"kind": "dismiss"})["action"], "decline")
+            self._send(self.fixtures["mac.call.post.active"]["request"])
+            self.assertIsNone(c.call_action_request(key, {"kind": "dismiss"}))
+            self._send(self.fixtures["mac.call.post.ended"]["request"])
+            self.assertNotIn(key, c._call_state)
+            self.assertIsNone(c.call_action_request(key, {"kind": "dismiss"}))
+        finally:
+            self._reset()
 
     def test_call_ended_removes_live_alert(self):
         """수신 중 → 통화 중은 같은 알림을 갈아끼우고, ended 는 떠 있던 통화 알림을 치운다(결과는 보내지 않는다)."""

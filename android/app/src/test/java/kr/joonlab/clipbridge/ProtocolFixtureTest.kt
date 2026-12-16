@@ -355,6 +355,12 @@ class ProtocolFixtureTest {
             assertEquals(fx.getJSONObject("response").getInt("status"), PhoneApi.callStatus(null))
             assertReply(fx, PhoneApi.callReply(null))
         },
+        "phone.call-action.close" to { fx ->
+            // 수신 중 맥 알림을 닫으면 clipd 가 거절을 보낸다. 폰 쪽에서는 거절 버튼과 같은 요청이다
+            val (key, action) = PhoneApi.parseCallAction(fx.req().getJSONObject("body").getJSONObject("json").toString())!!
+            assertEquals(CALL_KEY, key); assertEquals(Calls.Action.DECLINE, action)
+            assertReply(fx, PhoneApi.callReply(null))
+        },
         "phone.call-action.gone" to { fx ->
             val (_, action) = PhoneApi.parseCallAction(fx.req().getJSONObject("body").getJSONObject("json").toString())!!
             assertEquals(Calls.Action.DECLINE, action)

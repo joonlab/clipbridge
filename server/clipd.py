@@ -605,8 +605,9 @@ ALERTS = macnotify.AlertCenter(ALERTER, send_alert_result, log) if ALERTER else 
 
 # ── 통화(폰 다이얼러 알림) ─────────────────────────────────────────────────
 # 폰 앱이 통화 알림을 읽어 상태가 바뀔 때 POST /call 로 보낸다. 수신 중이면 받기·거절, 통화 중이면 끊기 버튼이
-# 있는 맥 알림을 띄우고, 누르면 폰 POST /call/action 으로 돌려보낸다. 맥 알림을 그냥 닫으면 아무것도 보내지 않는다
-# (닫기가 거절로 읽히면 안 된다). 이름·번호는 로그에 남기지 않는다.
+# 있는 맥 알림을 띄우고, 누르면 폰 POST /call/action 으로 돌려보낸다. 수신 중인 통화 알림을 닫으면(@CLOSED) 거절로
+# 보낸다. 통화 중·끝난 통화의 알림을 닫는 것은 아무것도 보내지 않는다(닫기가 끊기로 읽히면 안 된다).
+# 본문 누르기·시간 지나 사라짐도 아무것도 보내지 않는다. 이름·번호는 로그에 남기지 않는다.
 
 CALL_STATES = ("ringing", "active", "ended")
 CALL_ACTIONS = ("answer", "decline", "hang_up")
@@ -616,6 +617,8 @@ CALL_APP = "전화"
 
 # key → 맥 알림 버튼 순서대로의 동작(alerter 결과의 위치를 동작으로 되돌릴 때 쓴다)
 _call_buttons = {}
+# key → 마지막으로 받은 통화 상태(ringing·active). 닫기를 거절로 볼지 정할 때 쓴다
+_call_state = {}
 _call_lock = threading.Lock()
 
 
@@ -650,11 +653,23 @@ def call_alert(call):
 
 
 def call_action_request(key, result):
-    """맥 통화 알림의 결과 → 폰 POST /call/action 본문. 버튼을 누른 경우만, 아니면 None."""
-    if result.get("kind") != "action":
-        return None
+    """맥 통화 알림의 결과 → 폰 POST /call/action 본문. 보낼 것이 없으면 None.
+
+    - 버튼을 누르면 그 버튼의 동작.
+    - 닫기(dismiss, alerter @CLOSED)는 그 통화가 지금 수신 중이고 폰 알림에 거절이 있을 때만 거절.
+      통화 중(끊기 알림)이나 이미 끝난 통화에서 닫기는 아무것도 보내지 않는다.
+    - 본문 누르기·답장·시간 지나 사라짐은 아무것도 보내지 않는다.
+    """
+    kind = result.get("kind")
     with _call_lock:
-        buttons = _call_buttons.get(key, [])
+        buttons = list(_call_buttons.get(key, []))
+        state = _call_state.get(key)
+    if kind == "dismiss":
+        if state == "ringing" and "decline" in buttons:
+            return {"key": key, "action": "decline", "by": "close"}
+        return None
+    if kind != "action":
+        return None
     i = result.get("index")
     if not isinstance(i, int) or not 0 <= i < len(buttons):
         return None
@@ -666,6 +681,7 @@ def send_call_result(key, result):
     body = call_action_request(key, result)
     if body is None:
         return False, "nothing"
+    by_close = body.pop("by", None) == "close"
     try:
         status, reply = phone_post("/call/action", json.dumps(body).encode("utf-8"),
                                    "application/json; charset=utf-8")
@@ -674,7 +690,7 @@ def send_call_result(key, result):
         return False, type(e).__name__
     ok = status == 200 and bool(reply and reply.get("ok"))
     err = None if ok else ((reply or {}).get("error") or f"HTTP {status}")
-    log(f"📞 맥 → 폰 통화 {body['action']} {'ok' if ok else err}")
+    log(f"📞 맥 → 폰 통화 {body['action']}{'(알림 닫기)' if by_close else ''} {'ok' if ok else err}")
     return ok, err
 
 
@@ -684,6 +700,7 @@ def handle_call(call):
     if call["state"] == "ended":
         with _call_lock:
             _call_buttons.pop(key, None)
+            _call_state.pop(key, None)
         if CALL_ALERTS:
             CALL_ALERTS.remove(key)
         log("📞 통화 끝남")
@@ -691,6 +708,7 @@ def handle_call(call):
     title, text, actions = call_alert(call)
     with _call_lock:
         _call_buttons[key] = list(call["actions"])
+        _call_state[key] = call["state"]
     log(f"📞 통화 {call['state']}")
     if FAKE_MAC:
         _fake_notify(title, text, actions=[a["title"] for a in actions], call=call["state"])

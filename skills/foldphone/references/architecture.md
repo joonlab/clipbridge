@@ -35,7 +35,7 @@
 | `POST /notify` | 폰 알림 수신 → 필터 → `alerter`(답장 칸·버튼, 결과를 폰 `/notify/*` 로 보냄). 없으면 `terminal-notifier` |
 | `POST /notify-removed` | 폰에서 지운 알림 → 맥에 떠 있는 같은 알림을 치움 |
 | `POST /battery` · `GET /battery` | 폰 배터리 보고 저장(`phone-battery.json`), 충전 중이 아닌데 15% 이하로 내려오면 맥 알림 한 번. GET 은 마지막 보고(`phone-battery` 가 폰에 연결되지 않을 때 씀) |
-| `POST /call` | 폰 통화 상태(수신 중·통화 중·끝남) → alerter 로 받기·거절(통화 중이면 끊기) 버튼 알림. 누르면 폰 `/call/action` 으로 보냄, 그냥 닫으면 아무것도 안 보냄. 끝남이면 알림을 치움 |
+| `POST /call` | 폰 통화 상태(수신 중·통화 중·끝남) → alerter 로 받기·거절(통화 중이면 끊기) 버튼 알림. 누르면 폰 `/call/action` 으로 보냄, 수신 중에 닫으면 거절을 보내고 통화 중에 닫으면 아무것도 안 보냄. 끝남이면 알림을 치움 |
 | `GET·POST /watch` | 맥→폰 자동 동기화 상태/토글 |
 | `POST /push` | 지금 맥 클립보드를 폰으로 즉시 |
 | `GET /clip` | 맥 클립보드 읽기 |

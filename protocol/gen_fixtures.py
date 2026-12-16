@@ -512,6 +512,14 @@ add('phone.call-action.post',
     response={'status': 200, 'json': {'ok': True}},
 )
 
+add('phone.call-action.close',
+    about='수신 중인 맥 통화 알림을 닫았다(alerter closed). clipd 는 거절로 보낸다. 통화 중(끊기 알림)이나 이미 끝난 통화의 알림을 닫으면 아무것도 보내지 않는다',
+    server='phone', client='clipd',
+    setup={'call_alerter_output': {'activationType': 'closed'}},
+    request=req('POST', '/call/action', {'X-ClipBridge-Token': TOKEN, 'Content-Type': JSON}, body={'json': {'key': '0|com.example.dialer|1|null|10002', 'action': 'decline'}}),
+    response={'status': 200, 'json': {'ok': True}},
+)
+
 add('phone.call-dial.bad',
     about='번호에는 숫자와 * # , ; 와 맨 앞 + 만 쓴다(공백·하이픈·괄호·점은 지운다). 숫자가 2~20개가 아니면 400',
     server='phone', client='mac-cli',

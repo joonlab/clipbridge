@@ -130,6 +130,18 @@ class PhoneCoreE2ETest {
             assertEquals(200, mac.send(MacApi.callPost(deviceToken, ended)).status)
             assertEquals(listOf(key to Calls.Action.ANSWER, key to Calls.Action.HANG_UP), backend.callActions.toList())
 
+            // 3-1) 수신 중인 맥 통화 알림을 닫으면 거절이 온다(가짜 alerter 는 이 이름의 알림을 닫는다)
+            val key2 = "0|com.example.dialer|1|null|8"
+            backend.liveCalls += key2
+            val closing = CallInfo(key2, "com.example.dialer", Calls.State.RINGING, "E2E 닫을 전화", null,
+                setOf(Calls.Action.ANSWER, Calls.Action.DECLINE))
+            assertEquals(200, mac.send(MacApi.callPost(deviceToken, closing)).status)
+            waitUntil("폰에 통화 거절(맥 알림 닫기)") { (key2 to Calls.Action.DECLINE) in backend.callActions }
+            backend.liveCalls -= key2
+            assertEquals(200, mac.send(MacApi.callPost(deviceToken,
+                closing.copy(state = Calls.State.ENDED, actions = emptySet()))).status)
+            assertEquals(3, backend.callActions.size)
+
             writeAtomic(File(dir, "ready"), "ok")
 
             // 4) 스크립트가 clipd /push·clip2phone·file2phone·curl 로 보내고 stop 을 만든다
