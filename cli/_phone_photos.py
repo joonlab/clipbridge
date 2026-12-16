@@ -241,6 +241,9 @@ def get_thumb(base, token, pid, out):
         data = r.read(4 * 1024 * 1024)
     if not data.startswith(b"\xff\xd8"):
         return None, "JPEG 가 아닌 응답"
+    # --out 에 폴더를 주면(get 과 같게) 그 안에 thumb-<id>.jpg 로 둔다
+    if out.endswith(os.sep) or os.path.isdir(out):
+        out = os.path.join(out, f"thumb-{pid}.jpg")
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "wb") as f:
         f.write(data)

@@ -22,6 +22,12 @@ import subprocess
 import sys
 import time
 
+# 파이프·로그 파일로 돌려도 코드 줄이 바로 보이게(기다리는 동안 버퍼에 갇히지 않게)
+try:
+    sys.stdout.reconfigure(line_buffering=True)
+except AttributeError:
+    pass
+
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "server"))
 import pairing  # noqa: E402
