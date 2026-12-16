@@ -293,6 +293,8 @@ ln -s "$PWD/extras/swiftbar/clipbridge.2m.sh" "<SwiftBar 플러그인 폴더>/cl
 - **tailnet 을 다른 사람과 같이 쓴다면** Tailscale ACL 로 8787·8788 을 내 기기끼리만 열어 두세요.
 - 보안 동작 가운데 폰에서만 확인할 수 있는 것(Keystore 저장, 망이 바뀔 때 다시 바인딩, exported 컴포넌트의 실제 동작)은 아직 실기에서 확인하지 않았습니다. [docs/VERIFY.md](docs/VERIFY.md) 에 목록이 있습니다.
 
+보안 문제는 GitHub 저장소의 Security 탭 → Report a vulnerability(비공개 제보)로 알려 주세요.
+
 ## 검증
 
 폰, 실행 중인 `clipd`, 진짜 맥 클립보드·알림센터 없이 돌아가는 자동 테스트는 단위 테스트, 프로토콜 표본, E2E 세 종류입니다. 모든 시험 서버는 127.0.0.1 임의 포트와 임시 폴더를 쓰고, `clipd` 는 `CLIPBRIDGE_FAKE_MAC=1`(클립보드·알림 대신 파일)로 띄웁니다.
@@ -314,7 +316,7 @@ android/gradlew -p android --stop                            # 끝나면 Gradle 
 - JVM 클래스 하나만: `android/gradlew -p android :app:testDebugUnitTest --tests '*.PairUriTest'`
 - 네트워크 없이 E2E: `E2E_GRADLE_ARGS=--offline scripts/e2e.sh`
 
-2026-12-10 에 이 저장소에서 돌린 결과: 파이썬 127개 통과, JVM 61개 중 60개 통과·1개 건너뜀(`CrossPlatformE2ETest`, E2E 환경변수가 없을 때), `e2e.sh` 통과.
+2026-12-16 에 이 저장소에서 돌린 결과: 파이썬 140개 통과, JVM 62개 중 61개 통과·1개 건너뜀(`CrossPlatformE2ETest`, E2E 환경변수가 없을 때), `e2e.sh` 통과.
 
 ### 단위 테스트
 
